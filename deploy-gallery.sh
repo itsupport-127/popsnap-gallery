@@ -72,8 +72,8 @@ mkdir -p docker
 if [ -f docker/ssl/apex/cert.pem ]; then
   cat > docker/nginx.conf << 'NGINX2'
 # Sertifikat dipilih lewat nama yang dibuka (SNI):
-#  - galerrystudio.duckdns.org (apex)  -> docker/ssl/apex/{cert,key}.pem
-#  - selain itu (*.galerrystudio...)   -> docker/ssl/{cert,key}.pem  (wildcard)
+#  - gallerystudio.duckdns.org (apex)  -> docker/ssl/apex/{cert,key}.pem
+#  - selain itu (*.gallerystudio...)   -> docker/ssl/{cert,key}.pem  (wildcard)
 # Dua blok sengaja berisi proxy yang sama: nginx tidak bisa berbagi satu blok untuk dua sertifikat berbeda.
 server {
     listen 80;
@@ -111,7 +111,7 @@ server {
 
 server {
     listen 443 ssl http2;
-    server_name galerrystudio.duckdns.org;
+    server_name gallerystudio.duckdns.org;
 
     ssl_certificate     /etc/nginx/ssl/apex/cert.pem;
     ssl_certificate_key /etc/nginx/ssl/apex/key.pem;
