@@ -246,7 +246,14 @@ Pilih <b>folder tanggal</b> (mis. <code>2026-10-23</code>) untuk mengunggah bany
  <p style="margin:14px 0 0"><button class="btn" type="button" onclick="savePw()">Simpan</button> <button class="btn s" type="button" onclick="$('pw_dlg').close()">Batal</button> <span id="pw_msg"></span></p>
 </dialog>
 <section class="page" id="pg-pengaturan">
- <h1>Pengaturan</h1><p class="lead">Aturan umum galeri.</p>
+ <h1>Pengaturan</h1><p class="lead">Aturan galeri: per brand, dengan nilai umum sebagai cadangan.</p>
+ <div class="card" style="background:#fffbea"><h2>Cara membaca halaman ini</h2>
+  <ol style="margin:8px 0 0 18px;padding:0;line-height:1.6">
+   <li><b>Kartu Brand (paling atas)</b>: pengaturan khusus satu brand (nama, logo, ikon, alamat, masa simpan, tombol ZIP). Pilih brand di kolom "Brand", ubah, lalu tekan <b>Simpan</b> di kartu itu.</li>
+   <li><b>Kartu "(umum)" di bawahnya</b>: nilai cadangan. Dipakai brand yang kolom masa simpannya dikosongkan atau tombol ZIP-nya "Ikut pengaturan umum".</li>
+   <li><b>Urutan masa simpan:</b> isian di studio, lalu brand, lalu umum. Isian yang paling spesifik menang.</li>
+   <li>Masa simpan hanya berlaku untuk sesi <b>baru</b>. Perubahan tombol ZIP langsung berlaku di halaman pelanggan.</li>
+  </ol></div>
  <div class="card"><h2>Brand: nama, logo &amp; alamat</h2>
   <p class="muted" style="margin:6px 0 12px">Tiap brand punya nama, logo, ikon tab, dan alamat (subdomain) sendiri. Halaman pelanggan memakai brand milik studio sesi itu; halaman masuk dan admin mengikuti alamat yang dibuka.</p>
   <div class="grid" style="margin:0 0 14px;max-width:640px"><div><label for="br_sel">Brand</label><select id="br_sel" onchange="pickBrand()"></select></div>
@@ -257,15 +264,19 @@ Pilih <b>folder tanggal</b> (mis. <code>2026-10-23</code>) untuk mengunggah bany
     <label for="br_name">Nama brand</label><input id="br_name" maxlength="40" placeholder="POPSNAP" autocomplete="off">
     <label for="br_slug" style="margin-top:10px">Subdomain</label><input id="br_slug" maxlength="30" placeholder="mis. popsnap" autocomplete="off"><p class="muted" id="br_url" style="margin:4px 0 0"></p>
     <div class="brandicon"><div class="bi"><img id="br_ico" src="/brand/icon" alt=""></div><div><b>Ikon tab browser</b><div class="muted">Dibuat otomatis dari logo (PNG 256 px, didukung semua browser modern), atau pilih gambar persegi sendiri; tidak harus .ico.</div><button class="btn sm s" type="button" style="margin-top:6px" onclick="$('br_ico_file').click()">Pilih ikon tab…</button><input id="br_ico_file" type="file" accept="image/*,.svg,.ico,.avif" hidden onchange="pickIcon(this)"></div></div>
+    <div style="margin-top:14px;padding-top:12px;border-top:1px solid var(--line,#e5e7eb)"><b>Pengaturan brand ini</b>
+     <label for="br_ret" style="margin-top:8px">Masa simpan file (hari)</label><input id="br_ret" type="number" min="1" max="365" placeholder="kosong = ikut pengaturan umum" oninput="effHint()"><p class="muted" style="margin:4px 0 0">Berlaku untuk sesi BARU. Masa simpan yang diisi di studio tetap lebih diutamakan.</p><p id="br_ret_eff" style="margin:4px 0 0;font-weight:600"></p>
+     <label for="br_zip" style="margin-top:8px">Tombol "All … (zip)" di halaman pelanggan</label><select id="br_zip" onchange="effHint()"><option value="">Ikut pengaturan umum</option><option value="1">ZIP — satu file berisi semua foto</option><option value="0">Tanpa ZIP — file diunduh satu per satu</option><option value="2">Keduanya — tombol ZIP dan "Unduh semua file"</option></select><p id="br_zip_eff" style="margin:4px 0 0;font-weight:600"></p></div>
+    <p class="muted" style="margin:10px 0 0">Tombol <b>Simpan</b> di bawah menyimpan semua isian kartu ini (nama, subdomain, logo, ikon, masa simpan, tombol ZIP).</p>
     <div class="brandbtns"><button class="btn s" type="button" onclick="$('br_file').click()">Pilih logo…</button><input id="br_file" type="file" accept="image/*,.svg,.ico,.avif,.heic" hidden onchange="pickLogo(this)"><button class="btn" type="button" onclick="saveBrand()">Simpan</button><button class="btn s" type="button" onclick="resetBrand()">Kembalikan logo &amp; ikon bawaan</button></div>
     <p class="muted" id="br_msg" style="margin:10px 0 0">Format gambar web bisa dipilih (PNG, JPG, WebP, GIF, BMP, SVG, ICO; otomatis diubah ke PNG; GIF animasi hanya dipakai gambar pertamanya). File desain seperti .ai / .psd / .cdr tidak bisa dibaca browser: ekspor dulu ke PNG atau SVG. Di jendela pilih file, ubah filter ke &quot;Semua file&quot; kalau format yang Anda cari tidak terlihat. PNG transparan lebar sekitar 800 px dengan perbandingan 3:1 paling pas. Logo berbentuk lain (persegi / tinggi) tetap muat utuh dan tidak merusak tampilan, hanya tampil lebih kecil. Latar halaman biru, jadi pilih logo yang terlihat di atas biru (putih / terang / berwarna).</p>
    </div>
   </div>
  </div>
- <div class="card"><h2>Masa simpan file</h2>
+ <div class="card"><h2>Masa simpan file (umum)</h2><p class="muted" style="margin:6px 0 0">Dipakai brand yang kolom masa simpannya dikosongkan.</p>
   <div class="grid" style="margin-top:8px;max-width:440px"><div><label for="ret">Hari (file dihapus otomatis setelahnya)</label><input id="ret" type="number" min="1" max="365"></div><div style="align-self:end"><button class="btn" onclick="saveRet()">Simpan</button></div></div>
   <p class="muted" style="margin:10px 0 0">Berlaku untuk sesi BARU. Rekomendasi: 7 atau 15 hari.</p></div>
- <div class="card"><h2>Tombol "All … (zip)" di halaman pelanggan</h2>
+ <div class="card"><h2>Tombol "All … (zip)" di halaman pelanggan (umum)</h2><p class="muted" style="margin:6px 0 0">Dipakai brand yang pilihannya "Ikut pengaturan umum". Tiap brand bisa diatur sendiri di kartu Brand di atas.</p>
   <div style="margin-top:8px;max-width:520px"><select id="zip" onchange="saveZip()"><option value="1">ZIP — satu file berisi semua foto</option><option value="0">Tanpa ZIP — file diunduh satu per satu</option><option value="2">Keduanya — tombol ZIP dan tombol "Unduh semua file"</option></select></div>
   <p class="muted" style="margin:10px 0 0">ZIP praktis tapi di sebagian HP (terutama iPhone) harus dibuka dulu. Tanpa ZIP, foto langsung bisa disimpan ke galeri tapi browser mungkin meminta izin unduhan berganda. "Keduanya" menampilkan dua tombol: ZIP, dan "Unduh semua file" yang mengunduh langsung dari cloud (tidak lewat server). Tombol unduh per foto selalu ada.</p></div>
 </section>
@@ -280,7 +291,11 @@ const imW=im=>im.naturalWidth||800,imH=im=>im.naturalHeight||800; // SVG tanpa u
 function sqIcon(im,size){const c=document.createElement('canvas');c.width=c.height=size;const k=Math.min(size/imW(im),size/imH(im)),w=imW(im)*k,h=imH(im)*k;c.getContext('2d').drawImage(im,(size-w)/2,(size-h)/2,w,h);return c.toDataURL('image/png')}
 function loadImg(f,cb,err){const im=new Image(),u=URL.createObjectURL(f);im.onload=()=>{URL.revokeObjectURL(u);cb(im)};im.onerror=()=>{URL.revokeObjectURL(u);err()};im.src=u}
 function pickIcon(inp){const f=inp.files&&inp.files[0];inp.value='';if(!f)return;const m=$('br_msg');if(/\.(ai|psd|cdr|eps|indd|xd|fig|sketch|pdf)$/i.test(f.name)){m.textContent='File desain (.'+f.name.split('.').pop().toLowerCase()+') tidak bisa jadi ikon. Ekspor dulu ke PNG (atau SVG).';return}loadImg(f,im=>{BR.pendingIcon=sqIcon(im,256);BR.iconOwn=true;$('br_ico').src=BR.pendingIcon;m.textContent='Pratinjau ikon tab baru. Tekan Simpan untuk memakainya.'},()=>{m.textContent='Gambar tidak bisa dibaca.'})}
-let BRANDS=[],BASEDOM='';
+let BRANDS=[],BASEDOM='',GEN={ret:null,zip:'1'};
+const ZIPN={'1':'ZIP','0':'Tanpa ZIP','2':'Keduanya (ZIP + Unduh semua file)'};
+function effHint(){const r=$('br_ret').value.trim(),z=$('br_zip').value;
+ $('br_ret_eff').textContent=r?'Brand ini memakai: '+r+' hari.':'Brand ini memakai: '+(GEN.ret||'?')+' hari (dari pengaturan umum).';
+ $('br_zip_eff').textContent='Brand ini memakai: '+ZIPN[z||GEN.zip]+(z?'.':' (dari pengaturan umum).')}
 const brandOf=id=>BRANDS.find(x=>x.id===id)||BRANDS.find(x=>x.isDefault)||BRANDS[0]||null;
 const bq=()=>BR.slug?'?b='+encodeURIComponent(BR.slug)+'&t='+Date.now():'?t='+Date.now();
 function brandBust(){const lk=document.querySelector('link[rel="icon"]');if(lk)lk.href='/brand/icon?'+Date.now();$('br_img').src='/brand/welcome-logo'+bq();$('br_ico').src='/brand/icon'+bq()}
@@ -289,7 +304,7 @@ async function loadBrands(){const r=await api('/admin/api/brands');if(!r||!r.bra
  $('br_sel').innerHTML=BRANDS.map(x=>`<option value="${x.id}">${he(x.name)}${x.isDefault?' (bawaan)':''}</option>`).join('');
  if(cur){BR.id=cur;$('br_sel').value=cur}fillBrand();fillBrandPickers()}
 function fillBrand(){const b=BRANDS.find(x=>x.id===BR.id);if(!b)return;BR.slug=b.slug;BR.pending=null;BR.pendingIcon=null;BR.iconOwn=false;
- $('br_name').value=b.name;$('br_slug').value=b.slug;$('br_slug').disabled=!ME.admin;
+ $('br_name').value=b.name;$('br_slug').value=b.slug;$('br_ret').value=b.retentionDays||'';$('br_zip').value=b.zipMode||'';effHint();$('br_slug').disabled=!ME.admin;
  $('br_url').textContent=b.url?'Alamat link pelanggan: '+b.url+'/s/…':(BASEDOM?'':'BASE_DOMAIN belum diisi di .env: semua brand memakai PUBLIC_URL yang sama.');brandBust()}
 function pickBrand(){BR.id=Number($('br_sel').value);fillBrand();$('br_msg').textContent=''}
 async function loadBrand(){await loadBrands()}
@@ -304,16 +319,16 @@ function pickLogo(inp){const f=inp.files&&inp.files[0];inp.value='';if(!f)return
   if(d.length>900000){m.textContent='Logo terlalu besar. Perkecil gambarnya (lebar sekitar 800 px).';return}
   BR.pending=d;$('br_img').src=d;if(!BR.iconOwn){BR.pendingIcon=sqIcon(im,256);$('br_ico').src=BR.pendingIcon}m.textContent='Pratinjau logo baru (ikon tab ikut dibuat dari logo). Tekan Simpan untuk memakainya.'};
  im.onerror=()=>{URL.revokeObjectURL(u);m.textContent='Gambar tidak bisa dibaca browser ini. Coba PNG, JPG, WebP, GIF, SVG, atau ICO.'};im.src=u}
-async function saveBrand(){const body={name:$('br_name').value.trim()};if(BR.pending)body.logo=BR.pending;if(BR.pendingIcon)body.icon=BR.pendingIcon;if(ME.admin)body.slug=$('br_slug').value.trim();
+async function saveBrand(){const body={name:$('br_name').value.trim(),retentionDays:$('br_ret').value.trim()===''?null:Number($('br_ret').value),zipMode:$('br_zip').value};if(BR.pending)body.logo=BR.pending;if(BR.pendingIcon)body.icon=BR.pendingIcon;if(ME.admin)body.slug=$('br_slug').value.trim();
  const r=await api('/admin/api/brands/'+BR.id,{method:'POST',body:JSON.stringify(body)});
- if(r&&r.ok){$('br_msg').textContent='Tersimpan. Halaman pelanggan brand ini langsung memakai nama, logo, dan ikon tab ini (ikon tab di browser bisa butuh muat ulang halaman).';await loadBrands();loadS&&S.rows.length&&loadS()}else if(r&&r.error){$('br_msg').textContent=r.error}}
+ if(r&&r.ok){$('br_msg').textContent='Tersimpan. Nama, logo, ikon tab, dan tombol ZIP langsung dipakai halaman pelanggan brand ini; masa simpan berlaku untuk sesi baru (ikon tab di browser bisa butuh muat ulang halaman).';await loadBrands();loadS&&S.rows.length&&loadS()}else if(r&&r.error){$('br_msg').textContent=r.error}}
 async function resetBrand(){if(!confirm('Kembalikan logo dan ikon tab brand ini ke bawaan?'))return;const r=await api('/admin/api/brands/'+BR.id,{method:'POST',body:JSON.stringify({name:$('br_name').value.trim()||'POPSNAP',resetLogo:true})});
  if(r&&r.ok){$('br_msg').textContent='Logo dan ikon dikembalikan ke bawaan.';await loadBrands()}else if(r&&r.error)$('br_msg').textContent=r.error}
 async function newBrand(){const name=prompt('Nama brand baru (mis. CCM):');if(!name)return;const slug=prompt('Subdomain untuk brand ini (huruf kecil/angka/strip, mis. ccm):',name.toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,''));if(!slug)return;
  const r=await api('/admin/api/brands',{method:'POST',body:JSON.stringify({name,slug})});if(r.ok){BR.id=r.id;toast('Brand dibuat. Atur logo dan ikonnya di bawah.');await loadBrands()}else toast(r.error||'Gagal',1)}
 async function defBrand(){if(!confirm('Jadikan brand ini bawaan? Dipakai untuk alamat yang tidak dikenal dan studio tanpa brand.'))return;const r=await api('/admin/api/brands/'+BR.id,{method:'POST',body:JSON.stringify({makeDefault:true})});if(r.ok){toast('Brand bawaan diganti.');loadBrands()}else toast(r.error||'Gagal',1)}
 async function delBrand(){const b=BRANDS.find(x=>x.id===BR.id);if(!b||!confirm('Hapus brand “'+b.name+'”? Hanya bisa kalau tidak punya studio.'))return;const r=await fetch('/admin/api/brands/'+BR.id,{method:'DELETE'}).then(x=>x.json());if(r.ok){BR.id=null;toast('Brand dihapus.');loadBrands()}else toast(r.error||'Gagal',1)}
-async function load(){loadBrands();const s=await api('/admin/api/state');$('ret').value=s.retentionDays;$('zip').value=s.zipMode||(s.zipEnabled===false?'0':'1');
+async function load(){const s=await api('/admin/api/state');GEN.ret=s.retentionDays;GEN.zip=s.zipMode||(s.zipEnabled===false?'0':'1');$('ret').value=s.retentionDays;$('zip').value=GEN.zip;loadBrands();
 $('s_sessions').textContent=s.stats.sessions;$('s_files').textContent=s.stats.files;$('s_pending').textContent=s.stats.pending;$('s_buckets').textContent=s.buckets.filter(b=>b.enabled).length;
 $('pub').innerHTML=s.publicUrl?`<a href="${s.publicUrl}" target="_blank" rel="noopener">${s.publicUrl}</a>`:'<span class="bad">(PUBLIC_URL belum diisi di .env!)</span>';
 $('cap').innerHTML=s.buckets.length?s.buckets.map(b=>{const pct=b.quotaGB?Math.min(100,Math.round(b.usedGB/b.quotaGB*100)):0;const left=b.quotaGB?Math.max(0,b.quotaGB-b.usedGB):0;const lv=!b.quotaGB?'':(left<=1||pct>=95)?'full':(left<=3||pct>=80)?'warn':'';return `<div style="margin:10px 0"><b>${he(b.name)}</b> <span class="muted">${b.usedGB} GB${b.quotaGB?' / '+b.quotaGB+' GB':' (tanpa batas)'}</span> <span class="pill ${b.enabled?'ok':'bad'}">${b.enabled?'Aktif':'Nonaktif'}</span>${healthPill(b)}${b.quotaGB?`<div class="bar" title="Sisa ${Math.round(left*100)/100} GB"><i class="${lv}" style="width:${pct}%"></i></div>`:''}</div>`}).join(''):'<p class="muted">Belum ada bucket. Tambahkan di menu Penyimpanan cloud.</p>';

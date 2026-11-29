@@ -115,6 +115,8 @@ db.exec(`CREATE TABLE IF NOT EXISTS brands (
   created_at INTEGER NOT NULL)`);
 for (const ddl of [
   "ALTER TABLE studios ADD COLUMN brand_id INTEGER",
+  "ALTER TABLE brands ADD COLUMN retention_days INTEGER",                 // NULL = ikut pengaturan umum
+  "ALTER TABLE brands ADD COLUMN zip_mode TEXT",                          // NULL = ikut pengaturan umum; '1' ZIP, '0' tanpa ZIP, '2' keduanya
   "ALTER TABLE users ADD COLUMN brand_ids TEXT NOT NULL DEFAULT '[]'",
 ]) { try { db.exec(ddl); } catch { /* sudah ada */ } }
 try { db.exec("CREATE INDEX IF NOT EXISTS idx_studios_brand ON studios(brand_id)"); } catch { /* abaikan */ }

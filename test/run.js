@@ -564,6 +564,34 @@ console.log("ok  region Backblaze B2 diambil dari endpoint, path-style benar");
     assert((await P("/admin/api/brands/" + ccm, { makeDefault: true })).body.ok);
     assert((await hostGet("entah.gal.example.com", "/")).body.toString().includes("CCM Studio"), "alamat tak dikenal mengikuti brand bawaan baru");
     assert((await P("/admin/api/brands/1", { makeDefault: true })).body.ok);
+    // masa simpan & tombol ZIP per brand: kosong = ikut umum; studio > brand > umum
+    {
+      const pingDays = async (h) => (await j("/api/v1/ping", { headers: h })).body.retentionDays;
+      const glob = (await j("/admin/api/state", { headers: admin })).body.retentionDays;
+      assert.strictEqual(await pingDays(C), glob, "tanpa isian brand: ikut umum");
+      assert.strictEqual((await P("/admin/api/brands/" + ccm, { retentionDays: "abc" })).status, 400, "masa simpan tidak valid ditolak, bukan jadi 1 hari");
+      assert.strictEqual((await P("/admin/api/brands/" + ccm, { retentionDays: 0 })).status, 400);
+      assert.strictEqual((await P("/admin/api/brands/" + ccm, { retentionDays: 400 })).status, 400);
+      const r30 = await P("/admin/api/brands/" + ccm, { retentionDays: 30, zipMode: "0" });
+      assert(r30.body.ok && r30.body.brand.retentionDays === 30 && r30.body.brand.zipMode === "0");
+      assert.strictEqual(await pingDays(C), 30, "brand CCM 30 hari");
+      assert.strictEqual(await pingDays(A), glob, "brand lain tidak ikut berubah");
+      assert((await P("/admin/api/studios/studio%20ccm", { retentionDays: 5 })).body.ok);
+      assert.strictEqual(await pingDays(C), 5, "isian studio mengalahkan brand");
+      assert((await P("/admin/api/studios/studio%20ccm", { retentionDays: null })).body.ok);
+      assert.strictEqual(await pingDays(C), 30, "studio dikosongkan: kembali ke brand");
+      // ZIP: brand CCM dimatikan, brand lain ikut umum
+      const zc = await fetch(`${base}/s/BrandC1234567xyz/all.zip`), za = await fetch(`${base}/s/BrandA1234567xyz/all.zip`);
+      assert(zc.status === 404 && (await zc.text()).includes("ZIP dimatikan"), "ZIP brand CCM mati");
+      assert(!(await za.text()).includes("ZIP dimatikan"), "brand lain tetap ikut umum");
+      assert((await P("/admin/api/brands/" + ccm, { retentionDays: null, zipMode: "" })).body.ok);
+      const back = (await j("/admin/api/brands", { headers: admin })).body.brands.find((x) => x.id === ccm);
+      assert(back.retentionDays === null && back.zipMode === null, "dikosongkan = ikut umum lagi");
+      assert.strictEqual(await pingDays(C), glob);
+      // CS hanya boleh mengatur brand miliknya (cek lingkup yang sudah ada tetap berlaku)
+      assert.strictEqual((await P("/admin/api/brands/1", { retentionDays: 99 }, S)).status, 403, "CS tidak boleh ubah brand lain");
+      console.log("ok  masa simpan & tombol ZIP per brand (studio > brand > umum)");
+    }
     delete process.env.BASE_DOMAIN;
     console.log("ok  multi-brand: link per subdomain, logo/nama/ikon per brand, CS hanya brand-nya (daftar, ubah, hapus, massal, unggah manual), admin semua");
   }

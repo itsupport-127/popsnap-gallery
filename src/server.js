@@ -5,6 +5,9 @@ const crypto = require("crypto");
 const { db, getSetting, setSetting, retentionDays, DATA_DIR } = require("./db");
 const zipEnabled = () => getSetting("zip_enabled", "1") !== "0";
 const zipMode = () => { const v = getSetting("zip_enabled", "1"); return v === "0" ? "0" : v === "2" ? "2" : "1"; }; // 1 = ZIP, 0 = tanpa ZIP, 2 = keduanya
+// Per brand: kolom brand kosong (NULL) = ikut pengaturan umum. Masa simpan: studio > brand > umum.
+const zipModeOf = (brand) => (brand && ["0", "1", "2"].includes(String(brand.zip_mode)) ? String(brand.zip_mode) : zipMode());
+const retentionOf = (studioRow) => Number(studioRow?.retention_days) || Number(brands.ofStudio(studioRow)?.retention_days) || retentionDays();
 const s3 = require("./s3");
 const auth = require("./auth");
 const { streamZip, zipSize } = require("./zip");
@@ -169,7 +172,7 @@ app.get("/api/v1/ping", async (req, res) => {
     if (!a) return res.status(401).json({ ok: false, error: "Token tidak valid." });
     const st = studioGuard(a, req, res, "ping"); if (!st) return;
     const buckets = db.prepare("SELECT COUNT(*) n FROM buckets WHERE enabled = 1").get().n;
-    res.json({ ok: true, studio: st.name, buckets, retentionDays: st.retention_days || retentionDays() });
+    res.json({ ok: true, studio: st.name, buckets, retentionDays: retentionOf(st) });
   } catch (e) { res.status(e.status || 500).json({ ok: false, error: e.message }); }
 });
 
@@ -212,7 +215,7 @@ function registerSession(studio, { token, mode, studioCode, files, retry, manual
   if (!sess) {
     const t = now();
     db.prepare("INSERT INTO sessions (token, studio, studio_code, mode, created_at, expires_at, manual) VALUES (?, ?, ?, ?, ?, ?, ?)")
-      .run(token, studio, safe(studioCode, 20), String(mode || "photo").slice(0, 12), t, t + (db.prepare("SELECT retention_days r FROM studios WHERE skey = ?").get(skey(studio))?.r || retentionDays()) * 86400000, manual ? 1 : 0);
+      .run(token, studio, safe(studioCode, 20), String(mode || "photo").slice(0, 12), t, t + retentionOf(db.prepare("SELECT * FROM studios WHERE skey = ?").get(skey(studio))) * 86400000, manual ? 1 : 0);
     sess = db.prepare("SELECT * FROM sessions WHERE token = ?").get(token);
   }
   if (tx && !sess.tx_no) { db.prepare("UPDATE sessions SET tx_no = ? WHERE token = ?").run(tx, token); sess.tx_no = tx; }
@@ -420,7 +423,7 @@ app.get("/s/:token", (req, res) => {
   if (!s) return res.status(404).type("html").send(messagePage("Link tidak ditemukan atau sudah kedaluwarsa", "Hasil foto disimpan sementara.", brandOfReq(req)));
   const files = listFiles(s);
   const preparing = now() - s.created_at < 3 * 60 * 1000 || db.prepare("SELECT COUNT(*) n FROM files WHERE token = ? AND state = 'pending'").get(s.token).n > 0;
-  res.type("html").send(renderPage({ brand: brands.ofSession(s), files, studio: s.studio, token: s.token, preparing, daysLeft: Math.ceil((s.expires_at - now()) / 86400000), zip: zipMode() === "2" ? "both" : zipEnabled() }));
+  res.type("html").send(renderPage({ brand: brands.ofSession(s), files, studio: s.studio, token: s.token, preparing, daysLeft: Math.ceil((s.expires_at - now()) / 86400000), zip: zipModeOf(brands.ofSession(s)) === "2" ? "both" : zipModeOf(brands.ofSession(s)) !== "0" }));
 });
 app.get("/s/:token/files.json", (req, res) => {
   noStore(res);
@@ -432,7 +435,7 @@ app.get("/s/:token/all.zip", async (req, res) => {
   noStore(res);
   const s = load(req.params.token);
   if (!s) return res.status(404).type("html").send(messagePage("Link tidak ditemukan atau sudah kedaluwarsa", "", brandOfReq(req)));
-  if (!zipEnabled()) return res.status(404).type("html").send(messagePage("Unduhan ZIP dimatikan", "Unduh file satu per satu dari halaman sesi.", brands.ofSession(s)));
+  if (zipModeOf(brands.ofSession(s)) === "0") return res.status(404).type("html").send(messagePage("Unduhan ZIP dimatikan", "Unduh file satu per satu dari halaman sesi.", brands.ofSession(s)));
   const cat = ["photo", "gif", "live"].includes(req.query.cat) ? req.query.cat : "";
   const files = cat ? catFiles(listFiles(s), cat) : listFiles(s);
   if (!files.length) return res.status(404).type("html").send(messagePage("File belum tersedia", "", brands.ofSession(s)));
@@ -804,7 +807,7 @@ app.post("/admin/api/sessions-bulk", adminAuth, need("link.edit"), async (req, r
   res.json({ ok: true, done, pending, skipped });
 });
 // ---- Brand: nama, logo, ikon tab, subdomain. Admin membuat/menghapus brand; staf (hak "ubah pengaturan") hanya mengubah tampilan brand miliknya ----
-const brandRow = (r) => ({ id: r.id, slug: r.slug, name: r.name, hasLogo: !!r.logo_mime, hasIcon: !!r.icon_mime, isDefault: brands.defaultBrand()?.id === r.id, url: brands.baseUrl(r),
+const brandRow = (r) => ({ id: r.id, slug: r.slug, name: r.name, hasLogo: !!r.logo_mime, hasIcon: !!r.icon_mime, retentionDays: r.retention_days || null, zipMode: ["0", "1", "2"].includes(String(r.zip_mode)) ? String(r.zip_mode) : null, isDefault: brands.defaultBrand()?.id === r.id, url: brands.baseUrl(r),
   studios: db.prepare("SELECT COUNT(*) n FROM studios WHERE COALESCE(brand_id, ?) = ?").get(brands.defaultBrand()?.id || 0, r.id).n });
 const brandList = (req) => { const sc = scopeOfReq(req); return brands.all().filter((r) => brands.inScope(sc, r.id)).map(brandRow); };
 app.get("/admin/api/brands", adminAuth, (req, res) => res.json({ baseDomain: brands.baseDomain(), brands: brandList(req) }));
@@ -833,9 +836,17 @@ app.post("/admin/api/brands/:id", adminAuth, need("settings.edit"), (req, res) =
     if (!brands.slugOk(slug)) return res.status(400).json({ error: "Subdomain: huruf kecil/angka/strip, 1-30 karakter (dan bukan kata yang dicadangkan)." });
     if (brands.bySlug(slug)) return res.status(409).json({ error: "Subdomain itu sudah dipakai brand lain." });
   }
+  let retN = undefined;
+  if (b.retentionDays !== undefined) {
+    if (b.retentionDays === null || b.retentionDays === "") retN = null;
+    else { const n = Number(b.retentionDays); if (!Number.isFinite(n) || n < 1 || n > 365) return res.status(400).json({ error: "Masa simpan: isi 1-365 hari, atau kosongkan untuk ikut pengaturan umum." }); retN = Math.round(n); }
+  }
   let name = br.name;
   if (b.name !== undefined) { name = String(b.name).trim().slice(0, 40); if (!name) return res.status(400).json({ error: "Nama brand tidak boleh kosong." }); }
   db.prepare("UPDATE brands SET slug = ?, name = ? WHERE id = ?").run(slug, name, br.id);
+  // masa simpan dan tombol ZIP per brand (kosong/null = ikut pengaturan umum); hanya berlaku untuk sesi BARU / tampilan berikutnya
+  if (retN !== undefined) db.prepare("UPDATE brands SET retention_days = ? WHERE id = ?").run(retN, br.id);
+  if (b.zipMode !== undefined) db.prepare("UPDATE brands SET zip_mode = ? WHERE id = ?").run(["0", "1", "2"].includes(String(b.zipMode)) ? String(b.zipMode) : null, br.id);
   if (b.resetLogo) db.prepare("UPDATE brands SET logo_b64 = '', logo_mime = '', icon_b64 = '', icon_mime = '' WHERE id = ?").run(br.id);
   if (lg) db.prepare("UPDATE brands SET logo_b64 = ?, logo_mime = ? WHERE id = ?").run(lg.b64, lg.mime, br.id);
   if (ic) db.prepare("UPDATE brands SET icon_b64 = ?, icon_mime = ? WHERE id = ?").run(ic.b64, ic.mime, br.id);
