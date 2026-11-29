@@ -78,3 +78,19 @@ Akun `ADMIN_USER` / `ADMIN_PASSWORD` di `.env` selalu **admin penuh** (tidak bis
 * Perubahan hak, nonaktifkan, atau hapus akun **langsung berlaku** (sesi diperiksa tiap permintaan). Ganti sandi memutus sesi lama. Staf bisa ganti sandi sendiri lewat tombol di bawah menu.
 * Pembatasan dijaga di server (HTTP 403), bukan hanya disembunyikan di tampilan. Detail bucket (endpoint, nama bucket, access key) disembunyikan dari akun tanpa hak "lihat penyimpanan".
 
+
+## Banyak brand / toko (subdomain, logo, ikon, akses)
+
+Satu galeri bisa melayani beberapa brand (mis. POPSNAP dan CCM) dari satu server dan satu database.
+
+* **Brand** = nama + logo + ikon tab + subdomain. Dibuat admin di **Pengaturan → Brand**. Studio dimiliki satu brand (**Studio → Edit → Toko / brand**; studio lama otomatis masuk brand bawaan).
+* **Link & QR**: isi `BASE_DOMAIN` di `.env` (mis. `galerrystudio.duckdns.org`). Link tiap sesi dibuat dari subdomain brand studionya, mis. `https://ccm.galerrystudio.duckdns.org:8588/s/KODE` (skema dan port ikut `PUBLIC_URL`). Booth memakai `shareUrl` dari galeri, jadi tidak ada yang perlu diubah di booth. Link yang sudah beredar tetap hidup di alamat lama, dan tampilannya mengikuti brand studio pemiliknya, bukan alamat yang dibuka.
+* **Halaman pelanggan** memakai nama/logo/ikon brand studio sesi itu. **Halaman masuk, admin, dan beranda** mengikuti subdomain yang dibuka; alamat yang tidak dikenal memakai brand bawaan.
+* **Akses**: admin melihat dan mengelola semua brand. Akun staf hanya melihat dan mengubah studio, link, unggah manual, dan tampilan brand yang dicentang di **Pengguna → Toko / brand**. Staf tanpa brand tidak melihat apa pun. Pembatasan dijaga di server (HTTP 403). Hanya admin yang boleh membuat/menghapus brand, mengganti subdomain, memindah studio antar brand, dan memilih brand bawaan.
+* Akun staf yang sudah ada otomatis diberi brand bawaan saat pembaruan ini pertama dijalankan (tidak ada perubahan akses). Logo/nama lama dipindah menjadi brand POPSNAP.
+
+**DNS dan SSL (di VPS, tidak otomatis):**
+
+1. DuckDNS meneruskan semua `*.nama.duckdns.org` ke IP yang sama, jadi subdomain tidak perlu didaftar satu per satu. Kalau pakai domain sendiri, buat record `*` (wildcard) ke IP VPS.
+2. Sertifikat harus mencakup subdomain. Sertifikat *self-signed* dari `deploy-gallery.sh` hanya untuk satu nama; buat sertifikat wildcard (`*.galerrystudio.duckdns.org`) lewat Let's Encrypt dengan tantangan DNS (mis. `acme.sh --issue --dns dns_duckdns -d galerrystudio.duckdns.org -d '*.galerrystudio.duckdns.org'`), lalu arahkan `ssl_certificate` / `ssl_certificate_key` nginx ke sertifikat itu. `server_name _` di nginx sudah menerima semua nama.
+3. Untuk pindah alamat tanpa memutus QR lama: biarkan nama DuckDNS lama tetap mengarah ke VPS yang sama.

@@ -150,6 +150,7 @@ tr.blk td{background:#FFF3F5}
 <dialog id="s_dlg"><h2 id="s_dt">Tambah studio</h2>
  <label for="s_nm">Nama studio</label><input id="s_nm" maxlength="60" placeholder="mis. Studio Emma">
  <p class="muted" id="s_nmh" style="margin:6px 0 0"></p>
+ <div class="brandpick" id="s_brandw"><label for="s_brand" style="margin-top:12px">Toko / brand</label><select id="s_brand"></select><p class="muted" id="s_brandh" style="margin:6px 0 0"></p></div>
  <label for="s_note" style="margin-top:12px">Catatan (lokasi, PIC, dll.)</label><input id="s_note" maxlength="200" placeholder="mis. Cabang Bandung, PIC Rina">
  <label for="s_ret" style="margin-top:12px">Masa simpan link (hari)</label><input id="s_ret" type="number" min="1" max="365" placeholder="kosong = ikut pengaturan umum">
  <p class="muted" style="margin:10px 0 0">Studio dibuat otomatis saat booth pertama terhubung. Tambah manual hanya untuk menyiapkan catatan atau masa simpan lebih dulu. Kalau namanya sama dengan studio lain, keduanya digabung.</p>
@@ -162,6 +163,7 @@ tr.blk td{background:#FFF3F5}
 Pilih <b>folder tanggal</b> (mis. <code>2026-10-23</code>) untuk mengunggah banyak sesi sekaligus, atau satu <b>folder sesi</b>. Sesi yang sudah terunggah dilewati otomatis.</div>
 <div class="grid" style="margin-top:10px;max-width:640px">
 <div><label>Nama studio (kalau belum terbaca otomatis)</label><input id="u_studio" list="studios" placeholder="mis. Studio Emma"><datalist id="studios"></datalist></div>
+<div class="brandpick" hidden><label for="u_brand">Brand (untuk studio baru)</label><select id="u_brand"></select></div>
 <div style="align-self:end"><button class="btn" onclick="document.getElementById('u_dir').click()">Pilih folder…</button> <button class="btn s" onclick="document.getElementById('u_files').click()">Pilih file…</button>
 <input id="u_dir" type="file" webkitdirectory multiple hidden onchange="var l=Array.from(this.files);this.value='';startUpload(l)"><input id="u_files" type="file" multiple hidden onchange="var l=Array.from(this.files);this.value='';startUpload(l)"></div></div>
 
@@ -169,6 +171,7 @@ Pilih <b>folder tanggal</b> (mis. <code>2026-10-23</code>) untuk mengunggah bany
  <div class="card">
   <div class="lt">
    <div><label for="l_q">Cari</label><input id="l_q" placeholder="Kode link atau nama studio" autocomplete="off"></div>
+   <div><label for="l_brand">Brand</label><select id="l_brand"><option value="">Semua brand</option></select></div>
    <div><label for="l_studio">Studio</label><select id="l_studio"><option value="">Semua studio</option></select></div>
    <div><label for="l_source">Sumber</label><select id="l_source"><option value="">Semua</option><option value="booth">Dari booth</option><option value="manual">Unggah manual</option></select></div>
    <div><label for="l_social">Izin foto</label><select id="l_social"><option value="">Semua</option><option value="sosmed">Boleh sosmed</option><option value="mading">Boleh mading</option><option value="denied">Tidak boleh</option><option value="unknown">Belum dijawab</option></select></div>
@@ -231,6 +234,7 @@ Pilih <b>folder tanggal</b> (mis. <code>2026-10-23</code>) untuk mengunggah bany
  <label for="m_nm" style="margin-top:12px">Nama</label><input id="m_nm" maxlength="60" placeholder="mis. Rina (CS)">
  <label for="m_pw" style="margin-top:12px" id="m_pwl">Kata sandi</label><input id="m_pw" type="password" autocomplete="new-password" placeholder="minimal 8 karakter">
  <label for="m_role" style="margin-top:12px">Peran</label><select id="m_role" onchange="mRole()"><option value="staff">Staf (pilih hak akses)</option><option value="admin">Admin (akses penuh, kelola pengguna)</option></select>
+ <div id="m_bbox"><label style="margin-top:12px">Toko / brand yang boleh diakses</label><div id="m_brands" style="margin-top:6px"></div><p class="muted" style="margin:6px 0 0">Staf hanya melihat dan mengelola studio, link, dan tampilan brand yang dicentang. Tanpa centang = tidak bisa melihat apa pun. Admin selalu melihat semua brand.</p></div>
  <div id="m_pbox"><label for="m_preset" style="margin-top:12px">Isi cepat dari paket</label><select id="m_preset" onchange="mPreset()"></select>
   <div id="m_perms" style="margin-top:10px"></div></div>
  <label style="display:flex;gap:8px;align-items:center;margin-top:12px;font-weight:600"><input type="checkbox" id="m_act"> Akun aktif (boleh masuk)</label>
@@ -243,14 +247,17 @@ Pilih <b>folder tanggal</b> (mis. <code>2026-10-23</code>) untuk mengunggah bany
 </dialog>
 <section class="page" id="pg-pengaturan">
  <h1>Pengaturan</h1><p class="lead">Aturan umum galeri.</p>
- <div class="card"><h2>Logo &amp; nama galeri</h2>
-  <p class="muted" style="margin:6px 0 12px">Tampil di halaman pelanggan, halaman masuk, dan admin. Kosong = POPSNAP bawaan.</p>
+ <div class="card"><h2>Brand: nama, logo &amp; alamat</h2>
+  <p class="muted" style="margin:6px 0 12px">Tiap brand punya nama, logo, ikon tab, dan alamat (subdomain) sendiri. Halaman pelanggan memakai brand milik studio sesi itu; halaman masuk dan admin mengikuti alamat yang dibuka.</p>
+  <div class="grid" style="margin:0 0 14px;max-width:640px"><div><label for="br_sel">Brand</label><select id="br_sel" onchange="pickBrand()"></select></div>
+   <div style="align-self:end" class="acts"><button class="btn sm s" type="button" data-need="@admin" onclick="newBrand()">+ Brand baru</button><button class="btn sm s" type="button" data-need="@admin" onclick="defBrand()">Jadikan bawaan</button><button class="btn sm d" type="button" data-need="@admin" onclick="delBrand()">Hapus</button></div></div>
   <div class="brandrow">
    <div class="brandprev" title="Kotak logo 3:1: logo dimuat utuh di dalam kotak ini"><img id="br_img" src="/brand/welcome-logo" alt=""></div>
    <div class="brandform">
-    <label for="br_name">Nama galeri</label><input id="br_name" maxlength="40" placeholder="POPSNAP" autocomplete="off">
+    <label for="br_name">Nama brand</label><input id="br_name" maxlength="40" placeholder="POPSNAP" autocomplete="off">
+    <label for="br_slug" style="margin-top:10px">Subdomain</label><input id="br_slug" maxlength="30" placeholder="mis. popsnap" autocomplete="off"><p class="muted" id="br_url" style="margin:4px 0 0"></p>
     <div class="brandicon"><div class="bi"><img id="br_ico" src="/brand/icon" alt=""></div><div><b>Ikon tab browser</b><div class="muted">Dibuat otomatis dari logo (PNG 256 px, didukung semua browser modern), atau pilih gambar persegi sendiri; tidak harus .ico.</div><button class="btn sm s" type="button" style="margin-top:6px" onclick="$('br_ico_file').click()">Pilih ikon tab…</button><input id="br_ico_file" type="file" accept="image/*,.svg,.ico,.avif" hidden onchange="pickIcon(this)"></div></div>
-    <div class="brandbtns"><button class="btn s" type="button" onclick="$('br_file').click()">Pilih logo…</button><input id="br_file" type="file" accept="image/*,.svg,.ico,.avif,.heic" hidden onchange="pickLogo(this)"><button class="btn" type="button" onclick="saveBrand()">Simpan</button><button class="btn s" type="button" onclick="resetBrand()">Kembalikan ke POPSNAP</button></div>
+    <div class="brandbtns"><button class="btn s" type="button" onclick="$('br_file').click()">Pilih logo…</button><input id="br_file" type="file" accept="image/*,.svg,.ico,.avif,.heic" hidden onchange="pickLogo(this)"><button class="btn" type="button" onclick="saveBrand()">Simpan</button><button class="btn s" type="button" onclick="resetBrand()">Kembalikan logo &amp; ikon bawaan</button></div>
     <p class="muted" id="br_msg" style="margin:10px 0 0">Format gambar web bisa dipilih (PNG, JPG, WebP, GIF, BMP, SVG, ICO; otomatis diubah ke PNG; GIF animasi hanya dipakai gambar pertamanya). File desain seperti .ai / .psd / .cdr tidak bisa dibaca browser: ekspor dulu ke PNG atau SVG. Di jendela pilih file, ubah filter ke &quot;Semua file&quot; kalau format yang Anda cari tidak terlihat. PNG transparan lebar sekitar 800 px dengan perbandingan 3:1 paling pas. Logo berbentuk lain (persegi / tinggi) tetap muat utuh dan tidak merusak tampilan, hanya tampil lebih kecil. Latar halaman biru, jadi pilih logo yang terlihat di atas biru (putih / terang / berwarna).</p>
    </div>
   </div>
@@ -268,13 +275,28 @@ let editId=null;const $=i=>document.getElementById(i);
 let ME={perms:[],admin:false,catalog:{},presets:[]};const can=p=>ME.admin||ME.perms.includes(p);
 const api=async(u,o)=>{const r=await fetch(u,{headers:{'Content-Type':'application/json'},...o});if(r.status===401){location.reload();return {}}const d=await r.json();if(r.status===403){toast(d.error||'Tidak punya hak.',1)}return d};
 async function logout(){await fetch('/admin/api/logout',{method:'POST'});location.replace('/admin')}
-const BR={pending:null,pendingIcon:null,iconOwn:false};
+const BR={id:null,slug:'',pending:null,pendingIcon:null,iconOwn:false};
 const imW=im=>im.naturalWidth||800,imH=im=>im.naturalHeight||800; // SVG tanpa ukuran bawaan: anggap 800
 function sqIcon(im,size){const c=document.createElement('canvas');c.width=c.height=size;const k=Math.min(size/imW(im),size/imH(im)),w=imW(im)*k,h=imH(im)*k;c.getContext('2d').drawImage(im,(size-w)/2,(size-h)/2,w,h);return c.toDataURL('image/png')}
 function loadImg(f,cb,err){const im=new Image(),u=URL.createObjectURL(f);im.onload=()=>{URL.revokeObjectURL(u);cb(im)};im.onerror=()=>{URL.revokeObjectURL(u);err()};im.src=u}
 function pickIcon(inp){const f=inp.files&&inp.files[0];inp.value='';if(!f)return;const m=$('br_msg');if(/\.(ai|psd|cdr|eps|indd|xd|fig|sketch|pdf)$/i.test(f.name)){m.textContent='File desain (.'+f.name.split('.').pop().toLowerCase()+') tidak bisa jadi ikon. Ekspor dulu ke PNG (atau SVG).';return}loadImg(f,im=>{BR.pendingIcon=sqIcon(im,256);BR.iconOwn=true;$('br_ico').src=BR.pendingIcon;m.textContent='Pratinjau ikon tab baru. Tekan Simpan untuk memakainya.'},()=>{m.textContent='Gambar tidak bisa dibaca.'})}
-function brandBust(){const q='?'+Date.now();const lk=document.querySelector('link[rel="icon"]');if(lk)lk.href='/brand/icon'+q;document.querySelectorAll('img[src^="/brand/"]').forEach(i=>{i.src=i.src.split('?')[0]+q})}
-async function loadBrand(){const b=await api('/admin/api/brand');if(b&&b.name!==undefined){$('br_name').value=b.name||'';BR.pending=null}}
+let BRANDS=[],BASEDOM='';
+const brandOf=id=>BRANDS.find(x=>x.id===id)||BRANDS.find(x=>x.isDefault)||BRANDS[0]||null;
+const bq=()=>BR.slug?'?b='+encodeURIComponent(BR.slug)+'&t='+Date.now():'?t='+Date.now();
+function brandBust(){const lk=document.querySelector('link[rel="icon"]');if(lk)lk.href='/brand/icon?'+Date.now();$('br_img').src='/brand/welcome-logo'+bq();$('br_ico').src='/brand/icon'+bq()}
+async function loadBrands(){const r=await api('/admin/api/brands');if(!r||!r.brands)return;BRANDS=r.brands;BASEDOM=r.baseDomain||'';
+ const cur=BR.id&&BRANDS.some(x=>x.id===BR.id)?BR.id:(BRANDS.find(x=>x.isDefault)||BRANDS[0]||{}).id;
+ $('br_sel').innerHTML=BRANDS.map(x=>`<option value="${x.id}">${he(x.name)}${x.isDefault?' (bawaan)':''}</option>`).join('');
+ if(cur){BR.id=cur;$('br_sel').value=cur}fillBrand();fillBrandPickers()}
+function fillBrand(){const b=BRANDS.find(x=>x.id===BR.id);if(!b)return;BR.slug=b.slug;BR.pending=null;BR.pendingIcon=null;BR.iconOwn=false;
+ $('br_name').value=b.name;$('br_slug').value=b.slug;$('br_slug').disabled=!ME.admin;
+ $('br_url').textContent=b.url?'Alamat link pelanggan: '+b.url+'/s/…':(BASEDOM?'':'BASE_DOMAIN belum diisi di .env: semua brand memakai PUBLIC_URL yang sama.');brandBust()}
+function pickBrand(){BR.id=Number($('br_sel').value);fillBrand();$('br_msg').textContent=''}
+async function loadBrand(){await loadBrands()}
+// Pilihan brand di tempat lain (studio, unggah manual, filter link): hanya muncul kalau akun punya lebih dari satu brand
+function fillBrandPickers(){const opts=BRANDS.map(x=>`<option value="${x.id}">${he(x.name)}</option>`).join(''),multi=BRANDS.length>1;
+ for(const id of ['s_brand','u_brand']){const el=$(id);if(!el)continue;const v=el.value;el.innerHTML=opts;if(v&&BRANDS.some(x=>String(x.id)===v))el.value=v;else if(BRANDS.length)el.value=(BRANDS.find(x=>x.isDefault)||BRANDS[0]).id;const w=el.closest('.brandpick');if(w)w.hidden=!multi}
+ const lb=$('l_brand');if(lb){const v=lb.value;lb.innerHTML='<option value="">Semua brand</option>'+opts;lb.value=BRANDS.some(x=>String(x.id)===v)?v:'';const w=lb.closest('div');if(w)w.hidden=!multi}}
 function pickLogo(inp){const f=inp.files&&inp.files[0];inp.value='';if(!f)return;const m=$('br_msg');
  if(/\.(ai|psd|cdr|eps|indd|xd|fig|sketch|pdf)$/i.test(f.name)){m.textContent='File desain (.'+f.name.split('.').pop().toLowerCase()+') tidak bisa ditampilkan di web. Ekspor dulu dari aplikasinya ke PNG (atau SVG), lalu pilih file hasil ekspornya.';return}
  const im=new Image(),u=URL.createObjectURL(f);im.onload=()=>{URL.revokeObjectURL(u);const W=imW(im),H=imH(im),k=Math.min(1,800/Math.max(W,H)),c=document.createElement('canvas');c.width=Math.max(1,Math.round(W*k));c.height=Math.max(1,Math.round(H*k));c.getContext('2d').drawImage(im,0,0,c.width,c.height);
@@ -282,11 +304,16 @@ function pickLogo(inp){const f=inp.files&&inp.files[0];inp.value='';if(!f)return
   if(d.length>900000){m.textContent='Logo terlalu besar. Perkecil gambarnya (lebar sekitar 800 px).';return}
   BR.pending=d;$('br_img').src=d;if(!BR.iconOwn){BR.pendingIcon=sqIcon(im,256);$('br_ico').src=BR.pendingIcon}m.textContent='Pratinjau logo baru (ikon tab ikut dibuat dari logo). Tekan Simpan untuk memakainya.'};
  im.onerror=()=>{URL.revokeObjectURL(u);m.textContent='Gambar tidak bisa dibaca browser ini. Coba PNG, JPG, WebP, GIF, SVG, atau ICO.'};im.src=u}
-async function saveBrand(){const body={name:$('br_name').value.trim()};if(BR.pending)body.logo=BR.pending;if(BR.pendingIcon)body.icon=BR.pendingIcon;const r=await api('/admin/api/brand',{method:'POST',body:JSON.stringify(body)});
- if(r&&r.ok){BR.pending=null;BR.pendingIcon=null;BR.iconOwn=false;$('br_msg').textContent='Tersimpan. Halaman pelanggan langsung memakai logo, nama, dan ikon tab ini (ikon tab di browser bisa butuh muat ulang halaman).';brandBust();$('br_img').src='/brand/welcome-logo?'+Date.now()}else if(r&&r.error){$('br_msg').textContent=r.error}}
-async function resetBrand(){if(!confirm('Kembalikan logo, nama, dan ikon tab ke POPSNAP bawaan?'))return;const r=await api('/admin/api/brand',{method:'POST',body:JSON.stringify({name:'',resetLogo:true})});
- if(r&&r.ok){BR.pending=null;BR.pendingIcon=null;BR.iconOwn=false;$('br_name').value='';$('br_msg').textContent='Dikembalikan ke POPSNAP bawaan.';brandBust();$('br_img').src='/brand/welcome-logo?'+Date.now()}}
-async function load(){loadBrand();const s=await api('/admin/api/state');$('ret').value=s.retentionDays;$('zip').value=s.zipMode||(s.zipEnabled===false?'0':'1');
+async function saveBrand(){const body={name:$('br_name').value.trim()};if(BR.pending)body.logo=BR.pending;if(BR.pendingIcon)body.icon=BR.pendingIcon;if(ME.admin)body.slug=$('br_slug').value.trim();
+ const r=await api('/admin/api/brands/'+BR.id,{method:'POST',body:JSON.stringify(body)});
+ if(r&&r.ok){$('br_msg').textContent='Tersimpan. Halaman pelanggan brand ini langsung memakai nama, logo, dan ikon tab ini (ikon tab di browser bisa butuh muat ulang halaman).';await loadBrands();loadS&&S.rows.length&&loadS()}else if(r&&r.error){$('br_msg').textContent=r.error}}
+async function resetBrand(){if(!confirm('Kembalikan logo dan ikon tab brand ini ke bawaan?'))return;const r=await api('/admin/api/brands/'+BR.id,{method:'POST',body:JSON.stringify({name:$('br_name').value.trim()||'POPSNAP',resetLogo:true})});
+ if(r&&r.ok){$('br_msg').textContent='Logo dan ikon dikembalikan ke bawaan.';await loadBrands()}else if(r&&r.error)$('br_msg').textContent=r.error}
+async function newBrand(){const name=prompt('Nama brand baru (mis. CCM):');if(!name)return;const slug=prompt('Subdomain untuk brand ini (huruf kecil/angka/strip, mis. ccm):',name.toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,''));if(!slug)return;
+ const r=await api('/admin/api/brands',{method:'POST',body:JSON.stringify({name,slug})});if(r.ok){BR.id=r.id;toast('Brand dibuat. Atur logo dan ikonnya di bawah.');await loadBrands()}else toast(r.error||'Gagal',1)}
+async function defBrand(){if(!confirm('Jadikan brand ini bawaan? Dipakai untuk alamat yang tidak dikenal dan studio tanpa brand.'))return;const r=await api('/admin/api/brands/'+BR.id,{method:'POST',body:JSON.stringify({makeDefault:true})});if(r.ok){toast('Brand bawaan diganti.');loadBrands()}else toast(r.error||'Gagal',1)}
+async function delBrand(){const b=BRANDS.find(x=>x.id===BR.id);if(!b||!confirm('Hapus brand “'+b.name+'”? Hanya bisa kalau tidak punya studio.'))return;const r=await fetch('/admin/api/brands/'+BR.id,{method:'DELETE'}).then(x=>x.json());if(r.ok){BR.id=null;toast('Brand dihapus.');loadBrands()}else toast(r.error||'Gagal',1)}
+async function load(){loadBrands();const s=await api('/admin/api/state');$('ret').value=s.retentionDays;$('zip').value=s.zipMode||(s.zipEnabled===false?'0':'1');
 $('s_sessions').textContent=s.stats.sessions;$('s_files').textContent=s.stats.files;$('s_pending').textContent=s.stats.pending;$('s_buckets').textContent=s.buckets.filter(b=>b.enabled).length;
 $('pub').innerHTML=s.publicUrl?`<a href="${s.publicUrl}" target="_blank" rel="noopener">${s.publicUrl}</a>`:'<span class="bad">(PUBLIC_URL belum diisi di .env!)</span>';
 $('cap').innerHTML=s.buckets.length?s.buckets.map(b=>{const pct=b.quotaGB?Math.min(100,Math.round(b.usedGB/b.quotaGB*100)):0;const left=b.quotaGB?Math.max(0,b.quotaGB-b.usedGB):0;const lv=!b.quotaGB?'':(left<=1||pct>=95)?'full':(left<=3||pct>=80)?'warn':'';return `<div style="margin:10px 0"><b>${he(b.name)}</b> <span class="muted">${b.usedGB} GB${b.quotaGB?' / '+b.quotaGB+' GB':' (tanpa batas)'}</span> <span class="pill ${b.enabled?'ok':'bad'}">${b.enabled?'Aktif':'Nonaktif'}</span>${healthPill(b)}${b.quotaGB?`<div class="bar" title="Sisa ${Math.round(left*100)/100} GB"><i class="${lv}" style="width:${pct}%"></i></div>`:''}</div>`}).join(''):'<p class="muted">Belum ada bucket. Tambahkan di menu Penyimpanan cloud.</p>';
@@ -360,7 +387,7 @@ async function startUpload2(list){
   for(const r of rows){
     try{
       r.state='mendaftar';render(rows);
-      const pr=await api('/admin/api/upload/prepare',{method:'POST',body:JSON.stringify({token:r.s.token,txNo:r.s.txNo||undefined,studio:r.studio,studioCode:r.s.code,mode:r.s.mode,social:r.s.social,files:r.s.files.map(({fid,kind,idx,ext,size})=>({fid,kind,idx,ext,size}))})});
+      const pr=await api('/admin/api/upload/prepare',{method:'POST',body:JSON.stringify({brandId:Number($('u_brand').value)||undefined,token:r.s.token,txNo:r.s.txNo||undefined,studio:r.studio,studioCode:r.s.code,mode:r.s.mode,social:r.s.social,files:r.s.files.map(({fid,kind,idx,ext,size})=>({fid,kind,idx,ext,size}))})});
       if(pr.error)throw new Error(pr.error);
       r.link=pr.shareUrl;const byFid=new Map(r.s.files.map(f=>[f.fid,f]));r.total=pr.uploads.length;
       // 4 file sekaligus (dulu satu per satu = lambat); satu file gagal tidak menghentikan yang lain.
@@ -394,10 +421,10 @@ const fmtBytes=n=>n>=1e9?(n/1e9).toFixed(2)+' GB':n>=1e6?(n/1e6).toFixed(1)+' MB
 const fmtDt=t=>new Date(t).toLocaleString('id-ID',{day:'2-digit',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit'});
 const fmtTok=t=>/^[A-Z0-9]{10}$/.test(t)?t.slice(0,4)+' '+t.slice(4,8)+' '+t.slice(8):t;
 const leftTxt=ms=>{const d=(ms-Date.now())/864e5;return d>=1?'sisa '+Math.floor(d)+' hari':d>0?'sisa '+Math.max(1,Math.round(d*24))+' jam':'kedaluwarsa'};
-const linkOf=t=>(L.pub||location.origin)+'/s/'+t;
+const linkOf=t=>{const r=L.rows.find(x=>x.token===t);return ((r&&r.shareBase)||L.pub||location.origin)+'/s/'+t};
 const SOC={3:['Sosmed + Mading','ok'],1:['Sosmed','ok'],2:['Mading','ok'],0:['Tidak boleh','bad']};
 const socBadge=v=>v==null?'<span class="muted">Belum dijawab</span>':`<b class="${SOC[v][1]}">${SOC[v][0]}</b>`;
-const lParams=(limit,offset)=>{const q=new URLSearchParams({q:$('l_q').value.trim(),studio:$('l_studio').value,source:$('l_source').value,social:$('l_social').value,limit,offset});
+const lParams=(limit,offset)=>{const q=new URLSearchParams({q:$('l_q').value.trim(),brandId:$('l_brand').value,studio:$('l_studio').value,source:$('l_source').value,social:$('l_social').value,limit,offset});
  if(L.quick>=0)setQuick(L.quick); // "Hari ini" dst. dihitung ulang tiap muat, supaya tidak basi kalau halaman dibiarkan terbuka lewat tengah malam
  const day=(v,end)=>{const m=/^(\d{4})-(\d{2})-(\d{2})$/.exec(v||'');if(!m)return 0;const d=new Date(2000,+m[2]-1,+m[3]+(end?1:0));d.setFullYear(+m[1]);return d.getTime()}; // tengah malam waktu perangkat ini; setFullYear agar tahun 0-99 tidak jadi 19xx
  let f=day($('l_from').value,0),t=day($('l_to').value,1);
@@ -514,7 +541,7 @@ async function loadS(){const r=await api('/admin/api/studios');if(!r||!r.studios
 function drawS(){
  $('s_t').innerHTML=S.rows.length?'<tr><th>Status</th><th>Studio</th><th>Link & file</th><th>Terakhir terlihat</th><th>Sinkron booth</th><th>Unggahan terakhir</th><th></th></tr>'+S.rows.map(x=>`<tr class="${x.blocked?'blk':''}">
   <td><span class="dot ${x.status}">${ST[x.status]}</span></td>
-  <td><b>${he(x.name)}</b>${x.note?`<div class="muted">${he(x.note)}</div>`:''}${x.retentionDays?`<div class="muted">Masa simpan ${x.retentionDays} hari</div>`:''}</td>
+  <td><b>${he(x.name)}</b>${BRANDS.length>1&&brandOf(x.brandId)?`<div><span class="pill ok">${he(brandOf(x.brandId).name)}</span></div>`:''}${x.note?`<div class="muted">${he(x.note)}</div>`:''}${x.retentionDays?`<div class="muted">Masa simpan ${x.retentionDays} hari</div>`:''}</td>
   <td>${x.sessions} link<div class="muted">${x.files} file · ${fmtBytes(x.bytes)}${x.pending?` · ${x.pending} menunggu`:''}</div></td>
   <td title="${x.lastSeenAt?he(new Date(x.lastSeenAt).toLocaleString('id-ID')):''}">${ago(x.lastSeenAt)}${x.lastEvent?`<div class="muted">${EV[x.lastEvent]||he(x.lastEvent)}${x.lastIp?' · '+he(x.lastIp):''}</div>`:''}</td>
   <td>${syncCell(x)}</td>
@@ -525,9 +552,10 @@ function drawS(){
    <button class="btn sm d" type="button" data-k="${he(x.key)}" onclick="delS(this.dataset.k)">Hapus</button>`:''}</div></td></tr>`).join(''):'<tr><td class="muted" style="padding:18px 8px">Belum ada studio. Studio muncul otomatis begitu booth pertama terhubung ke galeri.</td></tr>';
  $('s_info').textContent=S.rows.length?'Online = menghubungi galeri dalam 5 menit terakhir. Booth menghubungi galeri tiap ±1 menit selama aplikasinya menyala dan galeri diaktifkan.':''}
 const sRow=k=>S.rows.find(x=>x.key===k);
-function openS(k){const x=k?sRow(k):null;S.editKey=x?x.key:null;$('s_dt').textContent=x?'Edit studio':'Tambah studio';$('s_nm').value=x?x.name:'';$('s_note').value=x?x.note:'';$('s_ret').value=x&&x.retentionDays?x.retentionDays:'';$('s_msg').textContent='';
+function openS(k){const x=k?sRow(k):null;S.editKey=x?x.key:null;$('s_dt').textContent=x?'Edit studio':'Tambah studio';$('s_nm').value=x?x.name:'';$('s_note').value=x?x.note:'';$('s_ret').value=x&&x.retentionDays?x.retentionDays:'';$('s_msg').textContent='';fillBrandPickers();if(x&&$('s_brand').querySelector('option[value="'+x.brandId+'"]'))$('s_brand').value=x.brandId;$('s_brand').disabled=!!x&&!ME.admin;$('s_brandh').textContent=x?(ME.admin?'Memindah studio ke brand lain mengganti alamat dan tampilan semua link studio ini.':'Hanya admin yang boleh memindahkan studio ke brand lain.'):'';
  $('s_nmh').textContent=x?'Mengubah nama ikut mengubah semua link studio ini. Nama yang sama dengan studio lain akan menggabungkan keduanya.':'';$('s_dlg').showModal()}
 async function saveS(){const body={note:$('s_note').value.trim(),retentionDays:$('s_ret').value.trim()===''?null:Number($('s_ret').value)},nm=$('s_nm').value.trim();
+ if($('s_brand').value&&(!S.editKey||ME.admin))body.brandId=Number($('s_brand').value);
  if(!nm){$('s_msg').textContent='Nama studio wajib diisi';$('s_msg').className='bad';return}
  let r;
  if(S.editKey){const x=sRow(S.editKey);if(nm!==x.name){const other=S.rows.find(y=>y.key!==x.key&&y.name.toLowerCase()===nm.toLowerCase());if(other&&!await ask('Gabungkan dengan “'+other.name+'”?','Semua link “'+x.name+'” dipindah ke “'+other.name+'”. Tindakan ini tidak bisa dibatalkan.',{ok:'Ya, gabungkan',danger:false}))return;body.name=nm}
@@ -578,11 +606,11 @@ setInterval(liveTick,LIVE_MS);document.addEventListener('visibilitychange',()=>{
 // ---- pengguna & hak akses ----
 const ROLE_TXT=r=>r==='admin'?'Admin':'Staf';let MU={rows:[],edit:null};
 const fmtLast=t=>t?new Date(t).toLocaleString('id-ID',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'}):'Belum pernah';
-async function loadM(){const r=await api('/admin/api/users');if(!r||!r.users)return;MU.rows=r.users;
+async function loadM(){const r=await api('/admin/api/users');if(!r||!r.users)return;MU.rows=r.users;MU.brands=r.brands||[];
  $('m_cnt').textContent=r.users.length+' pengguna + admin utama';
  $('m_t').innerHTML='<tr><th>Pengguna</th><th>Peran / hak akses</th><th>Terakhir masuk</th><th>Status</th><th></th></tr>'+
   `<tr><td><b>${he(r.envUser)}</b><div class="muted">admin utama (dari file .env)</div></td><td>Admin · akses penuh</td><td class="muted">–</td><td><span class="pill ok">Aktif</span></td><td class="muted">Tidak bisa diubah di sini</td></tr>`+
-  r.users.map(u=>`<tr><td><b>${he(u.name)}</b><div class="muted">${he(u.username)}</div></td><td>${u.role==='admin'?'Admin · akses penuh':'Staf · '+(u.perms.length?u.perms.map(k=>he(ME.catalog[k]||k)).join(', '):'<span class="bad">tanpa hak</span>')}</td><td>${fmtLast(u.lastLoginAt)}</td><td>${u.active?'<span class="pill ok">Aktif</span>':'<span class="pill bad">Nonaktif</span>'}</td><td><div class="acts"><button class="btn sm s" type="button" data-id="${u.id}" onclick="openM(+this.dataset.id)">Edit</button> <button class="btn sm d" type="button" data-id="${u.id}" onclick="delM(+this.dataset.id)">Hapus</button></div></td></tr>`).join('');
+  r.users.map(u=>`<tr><td><b>${he(u.name)}</b><div class="muted">${he(u.username)}</div></td><td>${u.role==='admin'?'Admin · akses penuh':'Staf · '+(u.perms.length?u.perms.map(k=>he(ME.catalog[k]||k)).join(', '):'<span class="bad">tanpa hak</span>')+'<div class="muted">Brand: '+((u.brandIds||[]).length?u.brandIds.map(i=>{const b=(MU.brands||[]).find(x=>x.id===i);return b?he(b.name):'?'}).join(', '):'<span class="bad">belum ada (tidak melihat apa pun)</span>')+'</div>'}</td><td>${fmtLast(u.lastLoginAt)}</td><td>${u.active?'<span class="pill ok">Aktif</span>':'<span class="pill bad">Nonaktif</span>'}</td><td><div class="acts"><button class="btn sm s" type="button" data-id="${u.id}" onclick="openM(+this.dataset.id)">Edit</button> <button class="btn sm d" type="button" data-id="${u.id}" onclick="delM(+this.dataset.id)">Hapus</button></div></td></tr>`).join('');
  $('m_info').textContent=''}
 function mBuild(){const box=$('m_perms');if(box.dataset.done)return;box.dataset.done=1;
  box.innerHTML=Object.entries(ME.catalog).map(([k,t])=>`<label style="display:flex;gap:8px;align-items:center;font-weight:500;margin:6px 0"><input type="checkbox" data-perm="${k}" onchange="mDeps(this)"> ${he(t)}</label>`).join('');
@@ -592,11 +620,12 @@ function mDeps(c){const imp={'studio.edit':'studio.view','link.edit':'link.view'
  if(c.checked&&imp[c.dataset.perm])document.querySelector(`#m_perms input[data-perm="${imp[c.dataset.perm]}"]`).checked=true;
  if(!c.checked)document.querySelectorAll('#m_perms input').forEach(o=>{if(imp[o.dataset.perm]===c.dataset.perm)o.checked=false})}
 function mPreset(){const p=ME.presets.find(x=>x.id===$('m_preset').value);if(p)mSet(p.perms)}
-function mRole(){$('m_pbox').hidden=$('m_role').value==='admin'}
+function mRole(){$('m_pbox').hidden=$('m_role').value==='admin';$('m_bbox').hidden=$('m_role').value==='admin'}
+function mBrandsSet(ids){$('m_brands').innerHTML=(MU.brands||[]).map(b=>`<label style="display:flex;gap:8px;align-items:center;font-weight:500;margin:6px 0"><input type="checkbox" data-brand="${b.id}" ${ids.includes(b.id)?'checked':''}> ${he(b.name)} <span class="muted">${he(b.slug)}</span></label>`).join('')||'<span class="muted">Belum ada brand.</span>'}
 function openM(id){mBuild();const u=id?MU.rows.find(x=>x.id===id):null;MU.edit=u?u.id:null;$('m_dt').textContent=u?'Edit pengguna':'Tambah pengguna';
  $('m_un').value=u?u.username:'';$('m_un').disabled=!!u;$('m_nm').value=u?u.name:'';$('m_pw').value='';$('m_pwl').textContent=u?'Kata sandi baru (kosongkan jika tidak diubah)':'Kata sandi';
- $('m_role').value=u?u.role:'staff';$('m_act').checked=u?u.active:true;mSet(u?u.perms:[]);$('m_preset').value='';mRole();$('m_msg').textContent='';$('m_dlg').showModal()}
-async function saveM(){const body={name:$('m_nm').value.trim(),role:$('m_role').value,active:$('m_act').checked,perms:[...document.querySelectorAll('#m_perms input:checked')].map(c=>c.dataset.perm)};
+ $('m_role').value=u?u.role:'staff';$('m_act').checked=u?u.active:true;mSet(u?u.perms:[]);mBrandsSet(u?u.brandIds||[]:(BRANDS.length===1?[BRANDS[0].id]:[]));$('m_preset').value='';mRole();$('m_msg').textContent='';$('m_dlg').showModal()}
+async function saveM(){const body={name:$('m_nm').value.trim(),role:$('m_role').value,active:$('m_act').checked,perms:[...document.querySelectorAll('#m_perms input:checked')].map(c=>c.dataset.perm),brandIds:[...document.querySelectorAll('#m_brands input:checked')].map(c=>Number(c.dataset.brand))};
  if($('m_pw').value)body.password=$('m_pw').value;let r;
  if(MU.edit)r=await api('/admin/api/users/'+MU.edit,{method:'POST',body:JSON.stringify(body)});
  else{body.username=$('m_un').value.trim();r=await api('/admin/api/users',{method:'POST',body:JSON.stringify(body)})}

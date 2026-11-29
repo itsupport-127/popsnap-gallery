@@ -9,6 +9,7 @@ const s3 = require("./s3");
 const auth = require("./auth");
 const { streamZip, zipSize } = require("./zip");
 const { renderPage, landingPage, messagePage, catFiles } = require("./page");
+const brands = require("./brands");
 
 const app = express();
 app.disable("x-powered-by");
@@ -129,21 +130,22 @@ function studioGuard(a, req, res, event) {
 
 // ---------- API booth ----------
 // ---------- Merek: logo & nama galeri (bawaan POPSNAP, diganti admin di Pengaturan) ----------
-const brandNameNow = () => String(getSetting("brand_name", "") || "").trim().slice(0, 40) || "POPSNAP";
 const escHtml = (v) => String(v).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-const withBrand = (html) => html.replaceAll("{{BRAND}}", escHtml(brandNameNow()));
+// Brand untuk halaman non-sesi (login, admin, beranda): dari alamat (subdomain); ?b=<slug> memaksa brand tertentu (dipakai gambar logo/ikon di halaman).
+const brandOfReq = (req) => (req.query && req.query.b && brands.bySlug(req.query.b)) || brands.ofHost(req.hostname || req.headers.host);
+const withBrand = (html, brand) => html.replaceAll("{{BRAND}}", escHtml(String((brand || brands.defaultBrand())?.name || "POPSNAP").slice(0, 40)));
 const DEFAULT_LOGOS = { logo: { type: "png", buf: fs.readFileSync(path.join(__dirname, "..", "public", "logo.png")) }, welcome: { type: "svg", buf: fs.readFileSync(path.join(__dirname, "..", "public", "welcome-logo.svg")) } };
-function sendBrandLogo(res, which) {
-  const b64 = getSetting("brand_logo", ""), mime = getSetting("brand_logo_mime", "");
+function sendBrandLogo(req, res, which) {
+  const br = brandOfReq(req), b64 = br?.logo_b64 || "", mime = br?.logo_mime || "";
   res.set("X-Content-Type-Options", "nosniff");
   if (b64 && /^image\/(png|jpeg|webp)$/.test(mime)) return res.set("Cache-Control", "no-cache").type(mime).send(Buffer.from(b64, "base64")); // ETag otomatis: berubah = langsung terlihat
   res.set("Cache-Control", "public, max-age=300").type(DEFAULT_LOGOS[which].type).send(DEFAULT_LOGOS[which].buf);
 }
-app.get("/brand/logo", (_req, res) => sendBrandLogo(res, "logo"));
-app.get("/brand/welcome-logo", (_req, res) => sendBrandLogo(res, "welcome"));
+app.get("/brand/logo", (req, res) => sendBrandLogo(req, res, "logo"));
+app.get("/brand/welcome-logo", (req, res) => sendBrandLogo(req, res, "welcome"));
 const DEFAULT_ICON = fs.readFileSync(path.join(__dirname, "..", "public", "icon-popsnap.ico"));
-app.get("/brand/icon", (_req, res) => { // ikon tab browser (favicon)
-  const b64 = getSetting("brand_icon", ""), mime = getSetting("brand_icon_mime", "");
+app.get("/brand/icon", (req, res) => { // ikon tab browser (favicon)
+  const br = brandOfReq(req), b64 = br?.icon_b64 || "", mime = br?.icon_mime || "";
   res.set("X-Content-Type-Options", "nosniff");
   if (b64 && /^image\/(png|jpeg|webp)$/.test(mime)) return res.set("Cache-Control", "no-cache").type(mime).send(Buffer.from(b64, "base64"));
   res.set("Cache-Control", "public, max-age=300").type("image/x-icon").send(DEFAULT_ICON);
@@ -190,7 +192,7 @@ app.post("/api/v1/heartbeat", async (req, res) => {
 // Izin foto dari tamu: bit 1 = boleh di sosmed, bit 2 = boleh dipajang di mading (3 = keduanya, 0 = tidak, NULL = belum dijawab)
 const normSocial = (v) => (v === null || v === undefined || v === "" ? undefined : Number.isInteger(Number(v)) && Number(v) >= 0 && Number(v) <= 3 ? Number(v) : undefined);
 const normTx = (v) => { const s = String(v ?? "").trim().toUpperCase(); return /^[A-Z0-9][A-Z0-9._-]{3,39}$/.test(s) ? s : null; };
-function registerSession(studio, { token, mode, studioCode, files, retry, manual, social, txNo }) {
+function registerSession(studio, { token, mode, studioCode, files, retry, manual, social, txNo, allow }) {
   token = normToken(token);
   const tx = normTx(txNo);
   // Unggah manual untuk folder yang punya nomor transaksi tapi tanpa popsnap-share.json: kalau sesi dengan nomor itu SUDAH ada (dari booth), pakai linknya (tidak bikin link kembar)
@@ -201,6 +203,7 @@ function registerSession(studio, { token, mode, studioCode, files, retry, manual
   if (!TOKEN_RE.test(String(token))) return { status: 400, error: "Token sesi tidak valid." };
   if (!Array.isArray(files) || files.length > MAX_FILES) return { status: 400, error: "Daftar file tidak valid." };
   let sess = db.prepare("SELECT * FROM sessions WHERE token = ?").get(token);
+  if (sess && allow && !allow(sess)) return { status: 403, error: "Sesi itu milik toko/brand lain." };
   if (sess && skey(sess.studio) !== skey(studio)) {
     if (sess.manual && !manual) { db.prepare("UPDATE sessions SET studio = ?, manual = 0 WHERE token = ?").run(studio, token); sess.studio = studio; } // booth menyusul: ambil alih sesi yang diunggah manual
     else if (!manual) return { status: 409, error: "Token sesi sudah dipakai studio lain." };
@@ -237,7 +240,7 @@ function registerSession(studio, { token, mode, studioCode, files, retry, manual
       .run(token, fid, kind, Math.max(0, Math.min(99, Number(f.idx) || 0)), ext, size, bucket.id, key, now());
     uploads.push({ fid: f.fid, url: s3.presign(bucket, "PUT", key, { expires: 3600 }), contentType: EXTS[ext] });
   }
-  return { status: 200, body: { ok: true, token, txNo: sess.tx_no || null, shareUrl: PUBLIC_URL() ? `${PUBLIC_URL()}/s/${token}` : `/s/${token}`, expiresAt: sess.expires_at, uploads, skipped } };
+  return { status: 200, body: { ok: true, token, txNo: sess.tx_no || null, shareUrl: brands.baseUrl(brands.ofSession(sess)) ? `${brands.baseUrl(brands.ofSession(sess))}/s/${token}` : `/s/${token}`, expiresAt: sess.expires_at, uploads, skipped } };
 }
 
 app.post("/api/v1/sessions", async (req, res) => {
@@ -414,10 +417,10 @@ app.get("/s/:token/t/:fid", async (req, res) => {
 app.get("/s/:token", (req, res) => {
   noStore(res);
   const s = load(req.params.token);
-  if (!s) return res.status(404).type("html").send(messagePage("Link tidak ditemukan atau sudah kedaluwarsa", "Hasil foto disimpan sementara."));
+  if (!s) return res.status(404).type("html").send(messagePage("Link tidak ditemukan atau sudah kedaluwarsa", "Hasil foto disimpan sementara.", brandOfReq(req)));
   const files = listFiles(s);
   const preparing = now() - s.created_at < 3 * 60 * 1000 || db.prepare("SELECT COUNT(*) n FROM files WHERE token = ? AND state = 'pending'").get(s.token).n > 0;
-  res.type("html").send(renderPage({ files, studio: s.studio, token: s.token, preparing, daysLeft: Math.ceil((s.expires_at - now()) / 86400000), zip: zipMode() === "2" ? "both" : zipEnabled() }));
+  res.type("html").send(renderPage({ brand: brands.ofSession(s), files, studio: s.studio, token: s.token, preparing, daysLeft: Math.ceil((s.expires_at - now()) / 86400000), zip: zipMode() === "2" ? "both" : zipEnabled() }));
 });
 app.get("/s/:token/files.json", (req, res) => {
   noStore(res);
@@ -428,12 +431,12 @@ app.get("/s/:token/files.json", (req, res) => {
 app.get("/s/:token/all.zip", async (req, res) => {
   noStore(res);
   const s = load(req.params.token);
-  if (!s) return res.status(404).type("html").send(messagePage("Link tidak ditemukan atau sudah kedaluwarsa"));
-  if (!zipEnabled()) return res.status(404).type("html").send(messagePage("Unduhan ZIP dimatikan", "Unduh file satu per satu dari halaman sesi."));
+  if (!s) return res.status(404).type("html").send(messagePage("Link tidak ditemukan atau sudah kedaluwarsa", "", brandOfReq(req)));
+  if (!zipEnabled()) return res.status(404).type("html").send(messagePage("Unduhan ZIP dimatikan", "Unduh file satu per satu dari halaman sesi.", brands.ofSession(s)));
   const cat = ["photo", "gif", "live"].includes(req.query.cat) ? req.query.cat : "";
   const files = cat ? catFiles(listFiles(s), cat) : listFiles(s);
-  if (!files.length) return res.status(404).type("html").send(messagePage("File belum tersedia"));
-  res.set({ "Content-Type": "application/zip", "Content-Disposition": `attachment; filename="popsnap-${cat || "sesi"}.zip"` });
+  if (!files.length) return res.status(404).type("html").send(messagePage("File belum tersedia", "", brands.ofSession(s)));
+  res.set({ "Content-Type": "application/zip", "Content-Disposition": `attachment; filename="${brands.ofSession(s).slug}-${cat || "sesi"}.zip"` });
   let aborted = false; res.on("close", () => { aborted = true; });
   const items = files.map((f) => ({ f, name: f.group === "clips" ? `klip/${f.name}` : f.group === "raw" ? `foto-mentah/${f.name}` : f.name, size: Number(f.size) || 0 }));
   const exact = items.every((x) => x.size > 0);
@@ -474,8 +477,8 @@ const normPerms = (list) => { const set = new Set((Array.isArray(list) ? list : 
 const parsePerms = (raw) => { try { const v = JSON.parse(raw || "[]"); return Array.isArray(v) ? v : []; } catch { return []; } }; // data hak akses rusak = tanpa hak (jangan sampai menjatuhkan daftar pengguna)
 const hashPw = (pw) => { const salt = crypto.randomBytes(16); return `s1$${salt.toString("base64url")}$${crypto.scryptSync(String(pw), salt, 32).toString("base64url")}`; };
 const checkPw = (pw, stored) => { const [v, sl, h] = String(stored || "").split("$"); if (v !== "s1" || !sl || !h) return false; return sameSig(crypto.scryptSync(String(pw), Buffer.from(sl, "base64url"), 32).toString("base64url"), h); };
-const envAdmin = () => ({ id: 0, username: process.env.ADMIN_USER || "admin", name: "Admin", admin: true, env: true, perms: new Set(Object.keys(PERMS)) });
-const principalOf = (row) => { const admin = row.role === "admin"; const list = parsePerms(row.perms); return { id: row.id, username: row.username, name: row.name || row.username, admin, env: false, perms: new Set(admin ? Object.keys(PERMS) : normPerms(list)) }; };
+const envAdmin = () => ({ id: 0, username: process.env.ADMIN_USER || "admin", name: "Admin", admin: true, env: true, perms: new Set(Object.keys(PERMS)), brandIds: [] });
+const principalOf = (row) => { const admin = row.role === "admin"; const list = parsePerms(row.perms); return { id: row.id, username: row.username, name: row.name || row.username, admin, env: false, perms: new Set(admin ? Object.keys(PERMS) : normPerms(list)), brandIds: admin ? [] : brands.parseIds(row.brand_ids) }; };
 const userSig = (row, exp) => sigOf(`u${row.id}~${exp}~${String(row.pass_hash).slice(-16)}`); // ganti sandi / nonaktif = sesi lama otomatis mati
 const userCookie = (row, req) => { const exp = Date.now() + SESSION_MS; return `${COOKIE}=${row.id}~${exp}.${userSig(row, exp)}; Max-Age=${SESSION_MS / 1000}; ${cookieAttrs(req)}`; };
 function sessionUser(req) {
@@ -487,6 +490,19 @@ function sessionUser(req) {
   return row && sameSig(sig, userSig(row, m[2])) ? principalOf(row) : null;
 }
 const can = (req, perm) => !!req.user && (req.user.admin || req.user.perms.has(perm));
+// ---- Cakupan brand: admin melihat semua brand; staf hanya brand yang diberikan di menu Pengguna ----
+const scopeOfReq = (req) => brands.scopeOf(req.user);
+const sessionAllowed = (req, sess) => !sess || brands.inScope(scopeOfReq(req), brands.brandIdOfStudioName(sess.studio));
+const studioAllowed = (req, row) => brands.inScope(scopeOfReq(req), brands.studioBrandId(row));
+const denyBrand = (res) => res.status(403).json({ error: "Itu bukan bagian dari toko/brand akunmu." });
+/** Brand untuk studio baru: dipilih (harus dalam cakupan), atau otomatis bila akun hanya punya satu brand / admin (brand bawaan). */
+function pickBrandFor(req, wanted) {
+  const scope = scopeOfReq(req); let id = Number(wanted) || 0;
+  if (!id) id = scope === null ? brands.defaultBrand()?.id : scope.length === 1 ? scope[0] : 0;
+  if (!id || !brands.byId(id)) return { status: 400, error: "Pilih toko/brand untuk studio ini." };
+  if (!brands.inScope(scope, id)) return { status: 403, error: "Toko/brand itu bukan bagian dari akunmu." };
+  return { id };
+}
 const need = (perm) => (req, res, next) => can(req, perm) ? next() : res.status(403).json({ error: "Akunmu tidak punya hak untuk tindakan ini." });
 const needAdmin = (req, res, next) => req.user?.admin ? next() : res.status(403).json({ error: "Hanya admin yang boleh mengelola pengguna." });
 // Basic Auth DIMATIKAN secara bawaan: browser menyimpan login Basic dan mengirimnya otomatis, sehingga tombol "Keluar" tidak berefek.
@@ -505,7 +521,7 @@ function adminAuth(req, res, next) {
   if (who) { req.user = who; return next(); }
   res.set("Cache-Control", "no-store");
   if (req.originalUrl.startsWith("/admin/api/")) return res.status(401).json({ error: "Sesi habis. Masuk lagi." });
-  res.status(401).type("html").send(withBrand(fs.readFileSync(path.join(__dirname, "login.html"), "utf8")));
+  res.status(401).type("html").send(withBrand(fs.readFileSync(path.join(__dirname, "login.html"), "utf8"), brandOfReq(req)));
 }
 // Batas percobaan salah per IP: 5x salah -> dikunci 5 menit (memori saja; reset saat layanan restart).
 const loginTries = new Map();
@@ -540,7 +556,14 @@ app.post("/admin/api/upload/prepare", adminAuth, need("upload"), (req, res) => {
   const b = req.body || {};
   const studio = String(b.studio || "").trim().slice(0, 60);
   if (!studio) return res.status(400).json({ error: "Nama studio wajib diisi." });
-  const r = registerSession(ensureStudio(studio).name, { token: b.token, mode: b.mode, studioCode: b.studioCode, files: b.files, retry: b.retry, manual: true, social: b.social, txNo: b.txNo });
+  const existing = db.prepare("SELECT * FROM studios WHERE skey = ?").get(skey(studio));
+  if (existing && !studioAllowed(req, existing)) return denyBrand(res);
+  let studioName = existing ? existing.name : null;
+  if (!existing) { // studio baru dari unggah manual: masuk brand yang dipilih / brand satu-satunya milik akun
+    const pb = pickBrandFor(req, b.brandId); if (pb.error) return res.status(pb.status).json({ error: pb.error });
+    const row = ensureStudio(studio); db.prepare("UPDATE studios SET brand_id = ? WHERE skey = ?").run(pb.id, row.skey); studioName = row.name;
+  }
+  const r = registerSession(studioName, { token: b.token, mode: b.mode, studioCode: b.studioCode, files: b.files, retry: b.retry, manual: true, social: b.social, txNo: b.txNo, allow: (sess) => sessionAllowed(req, sess) });
   if (r.error) return res.status(r.status).json({ error: r.error });
   res.json({ ...r.body, uploads: r.body.uploads.map((u) => ({ fid: u.fid, path: `/admin/api/upload/${r.body.token}/${safe(u.fid, 30)}`, contentType: u.contentType })) });
 });
@@ -549,6 +572,7 @@ app.put("/admin/api/upload/:token/:fid", adminAuth, need("upload"), async (req, 
   try {
     const row = db.prepare("SELECT * FROM files WHERE token = ? AND fid = ?").get(normToken(req.params.token), safe(req.params.fid, 30));
     if (!row) return res.status(404).json({ error: "File belum didaftarkan (prepare)." });
+    if (!sessionAllowed(req, db.prepare("SELECT studio FROM sessions WHERE token = ?").get(row.token))) return denyBrand(res);
     const b = bucketById(row.bucket_id); const len = Number(req.headers["content-length"]) || 0;
     if (!b || !len || len > MAX_FILE) return res.status(400).json({ error: "Ukuran file tidak valid." });
     const ctrl = new AbortController(); const t = setTimeout(() => ctrl.abort(), 15 * 60 * 1000);
@@ -562,24 +586,25 @@ app.put("/admin/api/upload/:token/:fid", adminAuth, need("upload"), async (req, 
   } catch (e) { res.status(500).json({ error: e.name === "AbortError" ? "Unggahan terlalu lama (timeout)." : e.message }); }
 });
 const maskB = (b, used) => ({ id: b.id, name: b.name, endpoint: b.endpoint, region: b.region, bucket: b.bucket, accessKey: b.access_key, secretSet: !!b.secret_key, enabled: !!b.enabled, priority: b.priority, quotaGB: b.quota_bytes ? Math.round(b.quota_bytes / 1e7) / 100 : 0, usedGB: Math.round((used.get(b.id) || 0) / 1e7) / 100, health: b.health || "", healthMsg: b.health_msg || "", healthAt: b.health_at || null });
-app.get("/admin", adminAuth, (_req, res) => res.type("html").send(withBrand(fs.readFileSync(path.join(__dirname, "admin.html"), "utf8"))));
+app.get("/admin", adminAuth, (req, res) => res.type("html").send(withBrand(fs.readFileSync(path.join(__dirname, "admin.html"), "utf8"), brandOfReq(req))));
 app.get("/admin/api/state", adminAuth, (req, res) => {
-  const used = usedBytes();
+  const used = usedBytes(), sc = brands.sessionScopeSql(scopeOfReq(req)), ss = brands.studioScopeSql(scopeOfReq(req)), sa = sc ? sc.args : [], sw = sc ? sc.sql : "1";
   res.json({
     retentionDays: retentionDays(), zipEnabled: zipEnabled(), zipMode: zipMode(), publicUrl: PUBLIC_URL(),
     buckets: db.prepare("SELECT * FROM buckets ORDER BY priority, id").all().map((b) => { const m = maskB(b, used); return can(req, "storage.view") ? m : { ...m, endpoint: "", bucket: "", accessKey: "", region: "", healthMsg: "" }; }),
-    stats: { sessions: db.prepare("SELECT COUNT(*) n FROM sessions").get().n, files: db.prepare("SELECT COUNT(*) n FROM files WHERE state = 'ok'").get().n, pending: db.prepare("SELECT COUNT(*) n FROM files WHERE state = 'pending'").get().n },
-    studios: db.prepare("SELECT st.name studio, (SELECT MAX(s.studio_code) FROM sessions s WHERE lower(trim(s.studio)) = st.skey) code, (SELECT COUNT(*) FROM sessions s WHERE lower(trim(s.studio)) = st.skey) sessions, COALESCE(st.last_seen_at, 0) last FROM studios st ORDER BY last DESC, st.name").all(),
+    stats: { sessions: db.prepare(`SELECT COUNT(*) n FROM sessions s WHERE ${sw}`).get(...sa).n, files: db.prepare(`SELECT COUNT(*) n FROM files f JOIN sessions s ON s.token = f.token WHERE f.state = 'ok' AND ${sw}`).get(...sa).n, pending: db.prepare(`SELECT COUNT(*) n FROM files f JOIN sessions s ON s.token = f.token WHERE f.state = 'pending' AND ${sw}`).get(...sa).n },
+    studios: db.prepare("SELECT st.name studio, (SELECT MAX(s.studio_code) FROM sessions s WHERE lower(trim(s.studio)) = st.skey) code, (SELECT COUNT(*) FROM sessions s WHERE lower(trim(s.studio)) = st.skey) sessions, COALESCE(st.last_seen_at, 0) last FROM studios st WHERE " + (ss ? ss.sql : "1") + " ORDER BY last DESC, st.name").all(...(ss ? ss.args : [])),
   });
 });
 // ---- Pengguna & hak akses (hanya admin) ----
 app.get("/admin/api/me", adminAuth, (req, res) => {
   const u = req.user;
-  res.json({ username: u.username, name: u.name, admin: u.admin, env: u.env, perms: [...u.perms], catalog: PERMS, presets: PRESETS });
+  res.json({ username: u.username, name: u.name, admin: u.admin, env: u.env, perms: [...u.perms], brandIds: u.admin ? null : u.brandIds, catalog: PERMS, presets: PRESETS });
 });
-const userRow = (r) => ({ id: r.id, username: r.username, name: r.name, role: r.role, perms: r.role === "admin" ? Object.keys(PERMS) : normPerms(parsePerms(r.perms)), active: !!r.active, createdAt: r.created_at, lastLoginAt: r.last_login_at });
+const userRow = (r) => ({ id: r.id, username: r.username, name: r.name, role: r.role, perms: r.role === "admin" ? Object.keys(PERMS) : normPerms(parsePerms(r.perms)), active: !!r.active, brandIds: r.role === "admin" ? [] : brands.parseIds(r.brand_ids), createdAt: r.created_at, lastLoginAt: r.last_login_at });
+const validBrandIds = (v) => brands.parseIds(JSON.stringify(Array.isArray(v) ? v : [])).filter((id) => brands.byId(id));
 app.get("/admin/api/users", adminAuth, needAdmin, (_req, res) => {
-  res.json({ envUser: process.env.ADMIN_USER || "admin", users: db.prepare("SELECT * FROM users ORDER BY id").all().map(userRow), catalog: PERMS, presets: PRESETS });
+  res.json({ envUser: process.env.ADMIN_USER || "admin", brands: brands.all().map(brandRow), users: db.prepare("SELECT * FROM users ORDER BY id").all().map(userRow), catalog: PERMS, presets: PRESETS });
 });
 const cleanName = (v) => String(v || "").replace(/[<>]/g, "").trim().slice(0, 60);
 app.post("/admin/api/users", adminAuth, needAdmin, (req, res) => {
@@ -589,7 +614,7 @@ app.post("/admin/api/users", adminAuth, needAdmin, (req, res) => {
   if (String(b.password || "").length < 8 || String(b.password).length > 200) return res.status(400).json({ error: "Kata sandi minimal 8 karakter." });
   if (db.prepare("SELECT 1 FROM users WHERE username = ?").get(username)) return res.status(409).json({ error: "Username sudah dipakai." });
   const role = b.role === "admin" ? "admin" : "staff", perms = role === "admin" ? [] : normPerms(b.perms);
-  const r = db.prepare("INSERT INTO users (username, name, pass_hash, role, perms, active, created_at) VALUES (?,?,?,?,?,?,?)").run(username, cleanName(b.name) || username, hashPw(b.password), role, JSON.stringify(perms), b.active === false ? 0 : 1, now());
+  const r = db.prepare("INSERT INTO users (username, name, pass_hash, role, perms, active, created_at, brand_ids) VALUES (?,?,?,?,?,?,?,?)").run(username, cleanName(b.name) || username, hashPw(b.password), role, JSON.stringify(perms), b.active === false ? 0 : 1, now(), JSON.stringify(role === "admin" ? [] : validBrandIds(b.brandIds)));
   res.json({ ok: true, id: Number(r.lastInsertRowid) });
 });
 app.post("/admin/api/users/:id", adminAuth, needAdmin, (req, res) => {
@@ -600,7 +625,7 @@ app.post("/admin/api/users/:id", adminAuth, needAdmin, (req, res) => {
   const perms = role === "admin" ? [] : b.perms == null ? normPerms(parsePerms(row.perms)) : normPerms(b.perms);
   let hash = row.pass_hash;
   if (b.password) { if (String(b.password).length < 8 || String(b.password).length > 200) return res.status(400).json({ error: "Kata sandi minimal 8 karakter." }); hash = hashPw(b.password); }
-  db.prepare("UPDATE users SET name = ?, role = ?, perms = ?, active = ?, pass_hash = ? WHERE id = ?").run(b.name == null ? row.name : cleanName(b.name) || row.username, role, JSON.stringify(perms), active, hash, id);
+  db.prepare("UPDATE users SET name = ?, role = ?, perms = ?, active = ?, pass_hash = ?, brand_ids = ? WHERE id = ?").run(b.name == null ? row.name : cleanName(b.name) || row.username, role, JSON.stringify(perms), active, hash, JSON.stringify(role === "admin" ? [] : b.brandIds == null ? brands.parseIds(row.brand_ids) : validBrandIds(b.brandIds)), id);
   res.json({ ok: true });
 });
 app.delete("/admin/api/users/:id", adminAuth, needAdmin, (req, res) => {
@@ -619,12 +644,12 @@ app.post("/admin/api/me/password", adminAuth, (req, res) => {
   res.set("Set-Cookie", userCookie(db.prepare("SELECT * FROM users WHERE id = ?").get(row.id), req)).json({ ok: true });
 });
 // ---- Cek koneksi menyeluruh: bucket, kasir, dan laporan sinkron tiap booth ----
-app.post("/admin/api/diagnostics", adminAuth, need("storage.view"), async (_req, res) => {
+app.post("/admin/api/diagnostics", adminAuth, need("storage.view"), async (req, res) => {
   const [buckets, kasir] = await Promise.all([
     Promise.all(db.prepare("SELECT * FROM buckets WHERE enabled = 1 ORDER BY priority, id").all().map(async (b) => { const r = await checkBucket(b).catch((e) => ({ ok: false, error: e.message })); return { id: b.id, name: b.name, ok: !!r.ok, ms: r.ms || null, error: r.error || null }; })),
     auth.checkKasir(),
   ]);
-  const studios = studioList().map(studioRow).map((x) => {
+  const studios = studioList(scopeOfReq(req)).map(studioRow).map((x) => {
     const fresh = x.syncAt && now() - x.syncAt < 3 * ONLINE_MS;
     let state = "unknown", note = "";
     if (x.blocked) { state = "blocked"; note = "Diputus oleh admin"; }
@@ -645,19 +670,19 @@ app.post("/admin/api/diagnostics", adminAuth, need("storage.view"), async (_req,
 
 // ---- Kelola studio: pantau online/offline, edit, gabung, putuskan/sambungkan, hapus ----
 const studioRow = (r) => ({
-  key: r.skey, name: r.name, note: r.note, blocked: !!r.blocked, status: studioStatus(r), retentionDays: r.retention_days || null,
+  key: r.skey, name: r.name, brandId: brands.studioBrandId(r), note: r.note, blocked: !!r.blocked, status: studioStatus(r), retentionDays: r.retention_days || null,
   firstSeenAt: r.first_seen_at || null, lastSeenAt: r.last_seen_at || null, lastEvent: r.last_event || "", lastIp: r.last_ip || "",
   sync: (() => { try { return r.sync_json ? JSON.parse(r.sync_json) : null; } catch { return null; } })(), syncAt: r.sync_at || null, sessions: r.sessions || 0, files: r.files || 0, bytes: r.bytes || 0, pending: r.pending || 0, lastUploadAt: r.last_upload || null, nameLocked: !!r.name_locked,
 });
-const studioList = () => db.prepare(`SELECT st.*,
+const studioList = (scope = null) => { const ss = brands.studioScopeSql(scope); return db.prepare(`SELECT st.*,
   (SELECT COUNT(*) FROM sessions s WHERE lower(trim(s.studio)) = st.skey) sessions,
   (SELECT COUNT(*) FROM files f JOIN sessions s ON s.token = f.token WHERE lower(trim(s.studio)) = st.skey AND f.state = 'ok') files,
   (SELECT COUNT(*) FROM files f JOIN sessions s ON s.token = f.token WHERE lower(trim(s.studio)) = st.skey AND f.state = 'pending') pending,
   (SELECT COALESCE(SUM(f.size), 0) FROM files f JOIN sessions s ON s.token = f.token WHERE lower(trim(s.studio)) = st.skey AND f.state = 'ok') bytes,
   (SELECT MAX(f.uploaded_at) FROM files f JOIN sessions s ON s.token = f.token WHERE lower(trim(s.studio)) = st.skey) last_upload
-  FROM studios st ORDER BY (st.last_seen_at IS NULL), st.last_seen_at DESC, st.name`).all();
-app.get("/admin/api/studios", adminAuth, need("studio.view"), (_req, res) => {
-  const list = studioList().map(studioRow);
+  FROM studios st WHERE ${ss ? ss.sql : "1"} ORDER BY (st.last_seen_at IS NULL), st.last_seen_at DESC, st.name`).all(...(ss ? ss.args : [])); };
+app.get("/admin/api/studios", adminAuth, need("studio.view"), (req, res) => {
+  const list = studioList(scopeOfReq(req)).map(studioRow);
   res.json({ now: now(), onlineMs: ONLINE_MS, studios: list, counts: { online: list.filter((x) => x.status === "online").length, total: list.length, blocked: list.filter((x) => x.blocked).length } });
 });
 const retOf = (v) => { if (v === "" || v == null) return null; const n = Math.round(Number(v)); return Number.isFinite(n) ? Math.max(1, Math.min(365, n)) : null; };
@@ -665,16 +690,26 @@ app.post("/admin/api/studios", adminAuth, need("studio.edit"), (req, res) => {
   const b = req.body || {}, name = String(b.name || "").replace(/[<>]/g, "").trim().slice(0, 60);
   if (!name) return res.status(400).json({ error: "Nama studio wajib diisi." });
   if (db.prepare("SELECT 1 FROM studios WHERE skey = ?").get(skey(name))) return res.status(409).json({ error: "Studio dengan nama itu sudah ada." });
+  const pb = pickBrandFor(req, b.brandId); if (pb.error) return res.status(pb.status).json({ error: pb.error });
   const row = ensureStudio(name);
-  db.prepare("UPDATE studios SET note = ?, retention_days = ?, name_locked = 1 WHERE skey = ?").run(String(b.note || "").slice(0, 200), retOf(b.retentionDays), row.skey);
+  db.prepare("UPDATE studios SET note = ?, retention_days = ?, name_locked = 1, brand_id = ? WHERE skey = ?").run(String(b.note || "").slice(0, 200), retOf(b.retentionDays), pb.id, row.skey);
   res.json({ ok: true });
 });
 app.post("/admin/api/studios/:key", adminAuth, need("studio.edit"), (req, res) => {
   const key = skey(req.params.key), b = req.body || {};
   let row = db.prepare("SELECT * FROM studios WHERE skey = ?").get(key);
   if (!row) return res.status(404).json({ error: "Studio tidak ditemukan." });
+  if (!studioAllowed(req, row)) return denyBrand(res);
+  if (b.brandId !== undefined) { // pindah brand = ganti alamat & tampilan link semua sesi studio ini: hanya admin
+    if (!req.user.admin) return res.status(403).json({ error: "Hanya admin yang boleh memindahkan studio ke brand lain." });
+    if (!brands.byId(b.brandId)) return res.status(400).json({ error: "Brand tidak ditemukan." });
+    db.prepare("UPDATE studios SET brand_id = ? WHERE skey = ?").run(Number(b.brandId), row.skey);
+    row.brand_id = Number(b.brandId);
+  }
   let merged = false;
   if (b.name != null && String(b.name).trim() && String(b.name).trim() !== row.name) {
+    const clash = db.prepare("SELECT * FROM studios WHERE skey = ?").get(skey(String(b.name))); // nama yang sudah ada = digabung: harus sama-sama milik akun ini
+    if (clash && clash.skey !== row.skey && !studioAllowed(req, clash)) return denyBrand(res);
     const r = renameStudio(key, b.name, { lock: true }); if (!r) return res.status(400).json({ error: "Nama tidak valid." });
     merged = r.merged; row = r.row;
   }
@@ -686,6 +721,7 @@ app.post("/admin/api/studios/:key", adminAuth, need("studio.edit"), (req, res) =
 app.delete("/admin/api/studios/:key", adminAuth, need("studio.edit"), async (req, res) => {
   const key = skey(req.params.key), row = db.prepare("SELECT * FROM studios WHERE skey = ?").get(key);
   if (!row) return res.json({ ok: true });
+  if (!studioAllowed(req, row)) return denyBrand(res);
   if (row.blocked) return res.status(400).json({ error: "Studio sedang diputus. Sambungkan dulu, atau biarkan tetap terputus supaya booth-nya terblokir." });
   const toks = db.prepare("SELECT token FROM sessions WHERE lower(trim(studio)) = ?").all(key).map((x) => x.token);
   if (toks.length && !(req.query.purge === "1")) return res.status(409).json({ error: `Studio ini masih punya ${toks.length} link.`, sessions: toks.length });
@@ -712,15 +748,19 @@ app.get("/admin/api/sessions", adminAuth, need("link.view"), (req, res) => {
   const from = Number(req.query.from) || 0, to = Number(req.query.to) || 0; // ms epoch: dibuat >= from dan < to
   if (from > 0) { w.push("s.created_at >= ?"); a.push(from); }
   if (to > 0) { w.push("s.created_at < ?"); a.push(to); }
+  const bsc = brands.sessionScopeSql(scopeOfReq(req)); if (bsc) { w.push(bsc.sql); a.push(...bsc.args); }
+  const bid = Number(req.query.brandId) || 0;
+  if (bid) { if (!brands.inScope(scopeOfReq(req), bid)) return denyBrand(res); const bs = brands.sessionScopeSql([bid]); w.push(bs.sql); a.push(...bs.args); }
   const where = w.length ? "WHERE " + w.join(" AND ") : "";
   const total = db.prepare(`SELECT COUNT(*) n FROM sessions s ${where}`).get(...a).n;
   const rows = db.prepare(`SELECT s.*, (CASE WHEN s.tx_no IS NULL THEN 0 ELSE (SELECT COUNT(*) FROM sessions d WHERE d.tx_no = s.tx_no AND d.token != s.token) END) dup_tx, (SELECT COUNT(*) FROM files f WHERE f.token = s.token AND f.state = 'ok') files, (SELECT COUNT(*) FROM files f WHERE f.token = s.token AND f.state = 'pending') pending, (SELECT COUNT(*) FROM files f WHERE f.token = s.token AND f.state = 'ok' AND f.via_manual = 1) manual_files, (SELECT COALESCE(SUM(f.size), 0) FROM files f WHERE f.token = s.token AND f.state = 'ok') bytes FROM sessions s ${where} ORDER BY s.created_at DESC LIMIT ? OFFSET ?`).all(...a, limit, offset);
-  res.json({ total, publicUrl: PUBLIC_URL(), sessions: rows.map(sessRow) });
+  res.json({ total, publicUrl: PUBLIC_URL(), sessions: rows.map((r) => { const br = brands.ofStudio(brands.studioRowOfName(r.studio)); return { ...sessRow(r), brandId: br.id, shareBase: brands.baseUrl(br) }; }) });
 });
 const MAX_EXPIRY_MS = 730 * 86400000;
 app.post("/admin/api/sessions/:token", adminAuth, need("link.edit"), (req, res) => {
   const s = db.prepare("SELECT * FROM sessions WHERE token = ?").get(req.params.token);
   if (!s) return res.status(404).json({ error: "Sesi tidak ditemukan." });
+  if (!sessionAllowed(req, s)) return denyBrand(res);
   const b = req.body || {};
   if (b.expiresAt != null) {
     const t = Number(b.expiresAt);
@@ -731,13 +771,15 @@ app.post("/admin/api/sessions/:token", adminAuth, need("link.edit"), (req, res) 
   if (b.studio != null) {
     const name = String(b.studio).replace(/[<>]/g, "").trim().slice(0, 60);
     if (!name) return res.status(400).json({ error: "Nama studio tidak boleh kosong." });
+    if (!sessionAllowed(req, { studio: name })) return denyBrand(res); // memindahkan sesi ke studio brand lain juga harus dalam cakupan
     db.prepare("UPDATE sessions SET studio = ? WHERE token = ?").run(name, s.token);
   }
   res.json({ ok: true });
 });
 app.delete("/admin/api/sessions/:token", adminAuth, need("link.edit"), async (req, res) => {
-  const s = db.prepare("SELECT token FROM sessions WHERE token = ?").get(req.params.token);
+  const s = db.prepare("SELECT token, studio FROM sessions WHERE token = ?").get(req.params.token);
   if (!s) return res.json({ ok: true, deleted: true });
+  if (!sessionAllowed(req, s)) return denyBrand(res);
   db.prepare("UPDATE sessions SET expires_at = ? WHERE token = ?").run(now() - 1000, s.token); // link langsung mati
   const gone = await purgeSession(s.token);
   res.json({ ok: true, deleted: gone }); // false = sebagian file di cloud belum terhapus; dibereskan otomatis berkala
@@ -747,33 +789,69 @@ app.post("/admin/api/sessions-bulk", adminAuth, need("link.edit"), async (req, r
   const b = req.body || {};
   const tokens = [...new Set((Array.isArray(b.tokens) ? b.tokens : []).map((x) => String(x)))].slice(0, 200);
   if (!tokens.length) return res.status(400).json({ error: "Tidak ada sesi dipilih." });
-  let done = 0, pending = 0;
+  let done = 0, pending = 0, skipped = 0;
+  const mine = tokens.filter((t) => { const row = db.prepare("SELECT studio FROM sessions WHERE token = ?").get(t); if (row && !sessionAllowed(req, row)) { skipped++; return false; } return true; }); // sesi brand lain dilewati
   if (b.action === "extend") {
     const days = Math.max(1, Math.min(365, Math.round(Number(b.days) || 0)));
-    for (const t of tokens) { const r = db.prepare("UPDATE sessions SET expires_at = MIN(MAX(expires_at, ?) + ?, ?) WHERE token = ?").run(now(), days * 86400000, now() + MAX_EXPIRY_MS, t); done += Number(r.changes) || 0; }
+    for (const t of mine) { const r = db.prepare("UPDATE sessions SET expires_at = MIN(MAX(expires_at, ?) + ?, ?) WHERE token = ?").run(now(), days * 86400000, now() + MAX_EXPIRY_MS, t); done += Number(r.changes) || 0; }
   } else if (b.action === "delete") {
-    for (const t of tokens) {
+    for (const t of mine) {
       if (!db.prepare("SELECT 1 FROM sessions WHERE token = ?").get(t)) continue;
       db.prepare("UPDATE sessions SET expires_at = ? WHERE token = ?").run(now() - 1000, t);
       if (await purgeSession(t)) done++; else pending++;
     }
   } else return res.status(400).json({ error: "Aksi tidak dikenal." });
-  res.json({ ok: true, done, pending });
+  res.json({ ok: true, done, pending, skipped });
 });
-app.get("/admin/api/brand", adminAuth, (_req, res) => res.json({ name: getSetting("brand_name", "") || "", custom: !!getSetting("brand_logo_mime", ""), defaultName: "POPSNAP" }));
+// ---- Brand: nama, logo, ikon tab, subdomain. Admin membuat/menghapus brand; staf (hak "ubah pengaturan") hanya mengubah tampilan brand miliknya ----
+const brandRow = (r) => ({ id: r.id, slug: r.slug, name: r.name, hasLogo: !!r.logo_mime, hasIcon: !!r.icon_mime, isDefault: brands.defaultBrand()?.id === r.id, url: brands.baseUrl(r),
+  studios: db.prepare("SELECT COUNT(*) n FROM studios WHERE COALESCE(brand_id, ?) = ?").get(brands.defaultBrand()?.id || 0, r.id).n });
+const brandList = (req) => { const sc = scopeOfReq(req); return brands.all().filter((r) => brands.inScope(sc, r.id)).map(brandRow); };
+app.get("/admin/api/brands", adminAuth, (req, res) => res.json({ baseDomain: brands.baseDomain(), brands: brandList(req) }));
+app.post("/admin/api/brands", adminAuth, needAdmin, (req, res) => {
+  const b = req.body || {}, slug = brands.cleanSlug(b.slug || b.name), name = String(b.name || "").trim().slice(0, 40);
+  if (!name) return res.status(400).json({ error: "Nama brand wajib diisi." });
+  if (!brands.slugOk(slug)) return res.status(400).json({ error: "Subdomain: huruf kecil/angka/strip, 1-30 karakter (dan bukan kata yang dicadangkan)." });
+  if (brands.bySlug(slug)) return res.status(409).json({ error: "Subdomain itu sudah dipakai brand lain." });
+  const r = db.prepare("INSERT INTO brands (slug, name, created_at) VALUES (?, ?, ?)").run(slug, name, now());
+  res.json({ ok: true, id: Number(r.lastInsertRowid) });
+});
 // Logo: hanya PNG / JPEG / WebP (jenis ditentukan dari isi file, bukan dari klaim klien), maks 700 KB. SVG sengaja ditolak (bisa memuat skrip).
-app.post("/admin/api/brand", adminAuth, need("settings.edit"), (req, res) => {
-  const b = req.body || {};
+app.post("/admin/api/brands/:id", adminAuth, need("settings.edit"), (req, res) => {
+  const br = brands.byId(req.params.id), b = req.body || {};
+  if (!br) return res.status(404).json({ error: "Brand tidak ditemukan." });
+  if (!brands.inScope(scopeOfReq(req), br.id)) return denyBrand(res);
   // periksa dulu semuanya, baru simpan (satu gambar buruk tidak menyimpan sebagian)
   const lg = b.logo && !b.resetLogo ? readImageDataUrl(b.logo, 700 * 1024) : null;
   const ic = b.icon && !b.resetLogo ? readImageDataUrl(b.icon, 200 * 1024) : null;
   if (lg?.error) return res.status(400).json({ error: "Logo: " + lg.error });
   if (ic?.error) return res.status(400).json({ error: "Ikon tab: " + ic.error });
-  if (b.name !== undefined) setSetting("brand_name", String(b.name).trim().slice(0, 40));
-  if (b.resetLogo) { for (const k of ["brand_logo", "brand_logo_mime", "brand_icon", "brand_icon_mime"]) setSetting(k, ""); }
-  if (lg) { setSetting("brand_logo", lg.b64); setSetting("brand_logo_mime", lg.mime); }
-  if (ic) { setSetting("brand_icon", ic.b64); setSetting("brand_icon_mime", ic.mime); }
-  res.json({ ok: true, name: getSetting("brand_name", "") || "", custom: !!getSetting("brand_logo_mime", ""), icon: !!getSetting("brand_icon_mime", "") });
+  let slug = br.slug;
+  if (b.slug !== undefined && brands.cleanSlug(b.slug) !== br.slug) { // ganti subdomain = alamat link baru: admin saja
+    if (!req.user.admin) return res.status(403).json({ error: "Hanya admin yang boleh mengganti subdomain." });
+    slug = brands.cleanSlug(b.slug);
+    if (!brands.slugOk(slug)) return res.status(400).json({ error: "Subdomain: huruf kecil/angka/strip, 1-30 karakter (dan bukan kata yang dicadangkan)." });
+    if (brands.bySlug(slug)) return res.status(409).json({ error: "Subdomain itu sudah dipakai brand lain." });
+  }
+  let name = br.name;
+  if (b.name !== undefined) { name = String(b.name).trim().slice(0, 40); if (!name) return res.status(400).json({ error: "Nama brand tidak boleh kosong." }); }
+  db.prepare("UPDATE brands SET slug = ?, name = ? WHERE id = ?").run(slug, name, br.id);
+  if (b.resetLogo) db.prepare("UPDATE brands SET logo_b64 = '', logo_mime = '', icon_b64 = '', icon_mime = '' WHERE id = ?").run(br.id);
+  if (lg) db.prepare("UPDATE brands SET logo_b64 = ?, logo_mime = ? WHERE id = ?").run(lg.b64, lg.mime, br.id);
+  if (ic) db.prepare("UPDATE brands SET icon_b64 = ?, icon_mime = ? WHERE id = ?").run(ic.b64, ic.mime, br.id);
+  if (b.makeDefault) { if (!req.user.admin) return res.status(403).json({ error: "Hanya admin yang boleh mengubah brand bawaan." }); setSetting("default_brand_id", br.id); }
+  res.json({ ok: true, brand: brandRow(brands.byId(br.id)) });
+});
+app.delete("/admin/api/brands/:id", adminAuth, needAdmin, (req, res) => {
+  const br = brands.byId(req.params.id);
+  if (!br) return res.json({ ok: true });
+  if (brands.defaultBrand()?.id === br.id) return res.status(400).json({ error: "Brand bawaan tidak bisa dihapus. Jadikan brand lain bawaan dulu." });
+  const n = brandRow(br).studios;
+  if (n) return res.status(409).json({ error: `Brand ini masih punya ${n} studio. Pindahkan studionya ke brand lain dulu.` });
+  db.prepare("DELETE FROM brands WHERE id = ?").run(br.id);
+  // akun staf yang memegang brand ini: lepaskan
+  for (const u of db.prepare("SELECT id, brand_ids FROM users").all()) { const ids = brands.parseIds(u.brand_ids); if (ids.includes(br.id)) db.prepare("UPDATE users SET brand_ids = ? WHERE id = ?").run(JSON.stringify(ids.filter((x) => x !== br.id)), u.id); }
+  res.json({ ok: true });
 });
 app.post("/admin/api/settings", adminAuth, need("settings.edit"), (req, res) => {
   if (req.body?.retentionDays != null) setSetting("retention_days", Math.max(1, Math.min(365, Math.round(Number(req.body.retentionDays) || 7))));
@@ -838,7 +916,7 @@ app.post("/admin/api/buckets/:id/test", adminAuth, need("storage.edit"), async (
   res.json(await checkBucket(b));
 });
 
-app.get("/", (_req, res) => res.type("html").send(landingPage()));
+app.get("/", (req, res) => res.type("html").send(landingPage(brandOfReq(req))));
 app.get("/healthz", (_req, res) => res.json({ ok: true }));
 
 // ---------- hapus otomatis ----------

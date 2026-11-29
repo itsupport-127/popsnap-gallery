@@ -166,8 +166,9 @@ console.log("ok  region Backblaze B2 diambil dari endpoint, path-style benar");
     const dflt = await fetch(base + "/brand/logo"); assert.strictEqual(dflt.status, 200); assert.strictEqual(dflt.headers.get("content-type"), "image/png");
     assert((await fetch(base + "/brand/welcome-logo")).headers.get("content-type").startsWith("image/svg"));
     assert((await (await fetch(base + "/s/" + code)).text()).includes("<title>POPSNAP"));
-    assert.strictEqual((await j("/admin/api/brand", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" })).status, 401);
-    const post = (b) => j("/admin/api/brand", { method: "POST", headers: admin, body: JSON.stringify(b) });
+    assert.strictEqual((await j("/admin/api/brands/1", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" })).status, 401);
+    const post = async (b) => { const r = await j("/admin/api/brands/1", { method: "POST", headers: admin, body: JSON.stringify(b) }); if (r.body && r.body.brand) { r.body.custom = r.body.brand.hasLogo; r.body.icon = r.body.brand.hasIcon; } return r; };
+    const brandNow = async () => (await j("/admin/api/brands", { headers: admin })).body.brands.find((x) => x.id === 1);
     assert.strictEqual((await post({ logo: "data:image/svg+xml;base64," + Buffer.from("<svg onload=alert(1)/>").toString("base64") })).status, 400);
     assert.strictEqual((await post({ logo: "data:image/png;base64," + Buffer.from("bukan gambar sama sekali").toString("base64") })).status, 400);
     assert.strictEqual((await post({ logo: "data:image/png;base64," + Buffer.alloc(710 * 1024, 1).toString("base64") })).status, 400);
@@ -176,18 +177,18 @@ console.log("ok  region Backblaze B2 diambil dari endpoint, path-style benar");
     const cl = await fetch(base + "/brand/logo"); assert.strictEqual(cl.headers.get("content-type"), "image/png"); assert(Buffer.from(await cl.arrayBuffer()).equals(png));
     assert.strictEqual((await fetch(base + "/brand/welcome-logo")).headers.get("content-type"), "image/png");
     const pg = await (await fetch(base + "/s/" + code)).text();
-    assert(pg.includes("Studio &lt;b&gt;Ku&lt;/b&gt; &amp; &quot;Co&quot; — File kamu") && !pg.includes("<b>Ku</b>") && pg.includes('src="/brand/logo"'), "nama harus di-escape");
+    assert(pg.includes("Studio &lt;b&gt;Ku&lt;/b&gt; &amp; &quot;Co&quot; — File kamu") && !pg.includes("<b>Ku</b>") && pg.includes('src="/brand/logo?b=popsnap"'), "nama harus di-escape");
     const adm = await (await fetch(base + "/admin", { headers: admin })).text(); assert(adm.includes("Studio &lt;b&gt;Ku&lt;/b&gt;") && !adm.includes("{{BRAND}}"));
-    assert.strictEqual((await j("/admin/api/brand", { headers: admin })).body.name, 'Studio <b>Ku</b> & "Co"');
+    assert.strictEqual((await brandNow()).name, 'Studio <b>Ku</b> & "Co"');
     // ikon tab (favicon): bawaan, unggah, tolak file palsu (tidak menyimpan sebagian), semua halaman memakai /brand/icon
     assert.strictEqual((await fetch(base + "/brand/icon")).headers.get("content-type"), "image/x-icon");
     assert.strictEqual((await post({ name: "Tidak Tersimpan", icon: "data:image/png;base64," + Buffer.from("palsu").toString("base64") })).status, 400);
-    assert.strictEqual((await j("/admin/api/brand", { headers: admin })).body.name, 'Studio <b>Ku</b> & "Co"'); // nama tidak ikut berubah saat ikon ditolak
+    assert.strictEqual((await brandNow()).name, 'Studio <b>Ku</b> & "Co"'); // nama tidak ikut berubah saat ikon ditolak
     assert((await post({ icon: "data:image/png;base64," + png.toString("base64") })).body.icon);
     const ci = await fetch(base + "/brand/icon"); assert.strictEqual(ci.headers.get("content-type"), "image/png"); assert(Buffer.from(await ci.arrayBuffer()).equals(png));
-    for (const u of ["/s/" + code, "/", "/s/zzzzzzzzzz"]) assert((await (await fetch(base + u)).text()).includes('rel="icon" href="/brand/icon"'), u);
+    for (const u of ["/s/" + code, "/", "/s/zzzzzzzzzz"]) assert((await (await fetch(base + u)).text()).includes('rel="icon" href="/brand/icon?b=popsnap"'), u);
     assert((await (await fetch(base + "/admin", { headers: admin })).text()).includes('href="/brand/icon"'));
-    const rs = await post({ name: "", resetLogo: true }); assert(rs.body.ok && !rs.body.custom && !rs.body.icon);
+    const rs = await post({ name: "POPSNAP", resetLogo: true }); assert(rs.body.ok && !rs.body.custom && !rs.body.icon);
     assert.strictEqual((await fetch(base + "/brand/icon")).headers.get("content-type"), "image/x-icon");
     assert((await (await fetch(base + "/s/" + code)).text()).includes("<title>POPSNAP"));
     assert((await fetch(base + "/brand/welcome-logo")).headers.get("content-type").startsWith("image/svg"));
@@ -426,7 +427,7 @@ console.log("ok  region Backblaze B2 diambil dari endpoint, path-style benar");
   {
     const J = (m, body, h = admin) => j(m[0] === "/" ? m : m, { method: body === undefined ? "GET" : "POST", headers: h, body: body === undefined ? undefined : JSON.stringify(body) });
     const login = async (username, password) => { const r = await fetch(base + "/admin/api/login", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ username, password }) }); const c = (r.headers.get("set-cookie") || "").split(";")[0]; return { status: r.status, h: { Cookie: c, "Content-Type": "application/json" } }; };
-    const cr = await J("/admin/api/users", { username: "Rina", name: "Rina CS", password: "sandi-rina-1", role: "staff", perms: ["upload", "studio.edit", "xx.bukan"] });
+    const cr = await J("/admin/api/users", { username: "Rina", name: "Rina CS", password: "sandi-rina-1", role: "staff", perms: ["upload", "studio.edit", "xx.bukan"], brandIds: [1] });
     assert(cr.body.ok, JSON.stringify(cr.body)); const rid = cr.body.id;
     assert.strictEqual((await J("/admin/api/users", { username: "rina", password: "sandi-lain-123" })).status, 409, "username kembar");
     assert.strictEqual((await J("/admin/api/users", { username: "admin", password: "sandi-lain-123" })).status, 409, "username admin utama dilarang");
@@ -477,6 +478,94 @@ console.log("ok  region Backblaze B2 diambil dari endpoint, path-style benar");
     // akun .env tetap admin penuh & cookie lama (tanpa id) masih jalan
     assert((await J("/admin/api/me")).body.env === true);
     console.log("ok  pengguna & hak akses: buat/ubah/hapus, 403 per area, hak berlaku langsung, ganti sandi & nonaktif memutus sesi, admin penuh");
+  }
+  // ---- multi-brand: subdomain, logo/nama per brand, akun staf hanya melihat brand-nya, admin melihat semua ----
+  {
+    process.env.BASE_DOMAIN = "gal.example.com"; process.env.STUDIO_TOKENS += ",tokenstudioC0000000:Studio CCM";
+    const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==", "base64");
+    const P = (u, b, h = admin) => j(u, { method: "POST", headers: h, body: JSON.stringify(b) });
+    const hostGet = (host, p) => new Promise((ok, no) => http.get({ host: "127.0.0.1", port: srv.address().port, path: p, headers: { Host: host } }, (r) => { const c = []; r.on("data", (d) => c.push(d)); r.on("end", () => ok({ status: r.statusCode, type: r.headers["content-type"], body: Buffer.concat(c) })); }).on("error", no));
+    // brand: buat, validasi
+    assert.strictEqual((await P("/admin/api/brands", { name: "X", slug: "admin" })).status, 400, "kata dicadangkan");
+    assert.strictEqual((await P("/admin/api/brands", { name: "Dup", slug: "popsnap" })).status, 409, "subdomain kembar");
+    const cb = await P("/admin/api/brands", { name: "CCM", slug: "ccm" }); assert(cb.body.ok); const ccm = cb.body.id;
+    assert((await P("/admin/api/brands/" + ccm, { logo: "data:image/png;base64," + png.toString("base64") })).body.brand.hasLogo);
+    // studio CCM milik brand CCM; studio A tetap brand bawaan
+    assert.strictEqual((await P("/admin/api/studios", { name: "Studio CCM", brandId: 999 })).status, 400, "brand tidak ada");
+    assert((await P("/admin/api/studios", { name: "Studio CCM", brandId: ccm })).body.ok);
+    // link per subdomain
+    const ses = (h, tk) => j("/api/v1/sessions", { method: "POST", headers: h, body: JSON.stringify({ token: tk, files: [{ fid: "final", kind: "final", ext: "jpg", size: 3 }] }) });
+    const C = { Authorization: "Bearer tokenstudioC0000000", "Content-Type": "application/json" };
+    const sa = await ses(A, "BrandA1234567xyz"), sc = await ses(C, "BrandC1234567xyz");
+    assert.strictEqual(sa.body.shareUrl, "https://popsnap.gal.example.com/s/BrandA1234567xyz", sa.body.shareUrl);
+    assert.strictEqual(sc.body.shareUrl, "https://ccm.gal.example.com/s/BrandC1234567xyz", sc.body.shareUrl);
+    // halaman: nama/logo/ikon sesuai brand studio (bukan alamat yang dibuka)
+    const pc = await (await fetch(base + "/s/BrandC1234567xyz")).text();
+    assert(pc.includes("<title>CCM — File kamu") && pc.includes('src="/brand/logo?b=ccm"') && pc.includes('href="/brand/icon?b=ccm"'), "halaman CCM");
+    assert((await (await fetch(base + "/s/BrandA1234567xyz")).text()).includes("<title>POPSNAP"), "halaman studio A tetap POPSNAP");
+    // logo menurut subdomain; alamat tak dikenal = brand bawaan
+    const lc = await hostGet("ccm.gal.example.com", "/brand/logo"); assert(lc.body.equals(png), "logo CCM dari subdomain");
+    assert.strictEqual((await hostGet("popsnap.gal.example.com", "/brand/logo")).type, "image/png");
+    assert(!(await hostGet("popsnap.gal.example.com", "/brand/logo")).body.equals(png), "logo POPSNAP bukan logo CCM");
+    assert((await hostGet("ccm.gal.example.com", "/admin")).body.toString().includes("<title>CCM Galeri"), "login mengikuti subdomain");
+    assert((await hostGet("entah.gal.example.com", "/")).body.toString().includes("POPSNAP"), "subdomain tak dikenal = bawaan");
+    // akun CS CCM
+    const cu = await P("/admin/api/users", { username: "cs-ccm", password: "sandi-ccm-123", role: "staff", perms: ["studio.view", "studio.edit", "link.edit", "upload", "settings.edit"], brandIds: [ccm, 999] });
+    assert(cu.body.ok); assert.deepStrictEqual((await j("/admin/api/users", { headers: admin })).body.users.find((u) => u.id === cu.body.id).brandIds, [ccm], "id brand tak ada dibuang");
+    const lg = await fetch(base + "/admin/api/login", { method: "POST", headers: JS, body: JSON.stringify({ username: "cs-ccm", password: "sandi-ccm-123" }) });
+    const S = { Cookie: lg.headers.get("set-cookie").split(";")[0], "Content-Type": "application/json" };
+    assert.deepStrictEqual((await j("/admin/api/me", { headers: S })).body.brandIds, [ccm]);
+    const names = (r) => r.body.studios.map((x) => x.name || x.studio).sort();
+    assert.deepStrictEqual(names(await j("/admin/api/studios", { headers: S })), ["Studio CCM"], "CS hanya melihat studio brand-nya");
+    assert((await j("/admin/api/studios", { headers: admin })).body.studios.length >= 3, "admin melihat semua");
+    const st = (await j("/admin/api/state", { headers: S })).body; assert.deepStrictEqual(st.studios.map((x) => x.studio), ["Studio CCM"]); assert.strictEqual(st.stats.sessions, 1, "hitungan hanya brand-nya");
+    const sl = await j("/admin/api/sessions?limit=100", { headers: S }); assert.deepStrictEqual(sl.body.sessions.map((x) => x.token), ["BrandC1234567xyz"]); assert.strictEqual(sl.body.sessions[0].shareBase, "https://ccm.gal.example.com");
+    assert((await j("/admin/api/sessions?limit=100", { headers: admin })).body.sessions.length > 1, "admin melihat semua link");
+    assert.strictEqual((await j("/admin/api/sessions?brandId=1", { headers: S })).status, 403, "filter brand lain ditolak");
+    assert((await j("/admin/api/sessions?brandId=" + ccm, { headers: admin })).body.sessions.every((x) => x.studio === "Studio CCM"), "admin bisa menyaring per brand");
+    // dilarang menyentuh brand lain
+    assert.strictEqual((await P("/admin/api/sessions/BrandA1234567xyz", { expiresAt: Date.now() + 9e8 }, S)).status, 403, "ubah link brand lain");
+    assert.strictEqual((await j("/admin/api/sessions/BrandA1234567xyz", { method: "DELETE", headers: S })).status, 403, "hapus link brand lain");
+    assert.strictEqual((await P("/admin/api/sessions/BrandC1234567xyz", { studio: "Studio A" }, S)).status, 403, "pindahkan link ke studio brand lain");
+    const bk = await P("/admin/api/sessions-bulk", { action: "delete", tokens: ["BrandA1234567xyz"] }, S); assert.strictEqual(bk.body.skipped, 1); assert.strictEqual(bk.body.done, 0);
+    assert((await fetch(base + "/s/BrandA1234567xyz")).status === 200, "link brand lain masih hidup setelah massal oleh CS CCM");
+    assert.strictEqual((await P("/admin/api/studios/studio%20a", { note: "x" }, S)).status, 403, "ubah studio brand lain");
+    assert.strictEqual((await j("/admin/api/studios/studio%20a", { method: "DELETE", headers: S })).status, 403, "hapus studio brand lain");
+    assert.strictEqual((await P("/admin/api/studios/studio%20ccm", { name: "Studio A" }, S)).status, 403, "ganti nama = gabung ke studio brand lain");
+    assert.strictEqual((await P("/admin/api/studios/studio%20ccm", { brandId: 1 }, S)).status, 403, "hanya admin memindah brand");
+    assert.strictEqual((await P("/admin/api/upload/prepare", { studio: "Studio A", token: "AdmCs1234567xy", files: [] }, S)).status, 403, "unggah manual ke studio brand lain");
+    assert.strictEqual((await P("/admin/api/upload/prepare", { studio: "Studio CCM", token: "BrandA1234567xyz", files: [{ fid: "x", kind: "raw", ext: "jpg", size: 1 }] }, S)).status, 403, "unggah ke sesi brand lain lewat nama studio sendiri");
+    { // PUT isi file ke sesi brand lain ditolak walau file sudah didaftarkan admin
+      const pr = await P("/admin/api/upload/prepare", { studio: "Studio A", token: "BrandA1234567xyz", files: [{ fid: "mentah1", kind: "raw", ext: "jpg", size: 3 }] });
+      assert(pr.body.ok, JSON.stringify(pr.body));
+      const put = await fetch(base + "/admin/api/upload/BrandA1234567xyz/mentah1", { method: "PUT", headers: { Cookie: S.Cookie, "Content-Type": "image/jpeg" }, body: Buffer.from("abc") });
+      assert.strictEqual(put.status, 403, "unggah isi file ke sesi brand lain");
+    }
+    assert.strictEqual((await P("/admin/api/studios", { name: "Studio Lain", brandId: 1 }, S)).status, 403, "buat studio di brand lain");
+    assert.strictEqual((await P("/admin/api/brands", { name: "Baru", slug: "baru" }, S)).status, 403, "hanya admin membuat brand");
+    assert.strictEqual((await P("/admin/api/brands/1", { name: "Dibajak" }, S)).status, 403, "ubah tampilan brand lain");
+    assert.strictEqual((await P("/admin/api/brands/" + ccm, { slug: "baru" }, S)).status, 403, "ganti subdomain hanya admin");
+    assert.deepStrictEqual((await j("/admin/api/brands", { headers: S })).body.brands.map((x) => x.slug), ["ccm"], "CS hanya melihat brand-nya");
+    // boleh: studio baru otomatis masuk brand CS, ubah tampilan brand sendiri, unggah manual studio sendiri
+    assert((await P("/admin/api/studios", { name: "Studio CCM 2" }, S)).body.ok);
+    assert.strictEqual((await j("/admin/api/studios", { headers: admin })).body.studios.find((x) => x.name === "Studio CCM 2").brandId, ccm);
+    assert((await P("/admin/api/brands/" + ccm, { name: "CCM Studio" }, S)).body.ok);
+    assert((await P("/admin/api/upload/prepare", { studio: "Studio CCM", token: "CcmUpl1234567xy", files: [] }, S)).body.ok);
+    const up = await P("/admin/api/upload/prepare", { studio: "Studio Manual Baru", token: "CcmUpl2234567xy", files: [] }, S); assert(up.body.ok);
+    assert.strictEqual((await j("/admin/api/studios", { headers: admin })).body.studios.find((x) => x.name === "Studio Manual Baru").brandId, ccm, "studio baru dari unggah manual masuk brand CS");
+    // admin: pindah studio ke brand lain mengubah alamat link; hapus brand yang masih berisi ditolak
+    assert((await P("/admin/api/studios/studio%20ccm%202", { brandId: 1 })).body.ok);
+    assert.strictEqual((await j("/admin/api/brands/" + ccm, { method: "DELETE", headers: admin })).status, 409, "brand berisi studio tidak boleh dihapus");
+    assert.strictEqual((await j("/admin/api/brands/1", { method: "DELETE", headers: admin })).status, 400, "brand bawaan tidak boleh dihapus");
+    // staf tanpa brand = tidak melihat apa pun
+    assert((await P("/admin/api/users/" + cu.body.id, { brandIds: [] })).body.ok);
+    assert.deepStrictEqual((await j("/admin/api/studios", { headers: S })).body.studios, []); assert.deepStrictEqual((await j("/admin/api/sessions", { headers: S })).body.sessions, []);
+    // brand bawaan bisa diganti admin
+    assert((await P("/admin/api/brands/" + ccm, { makeDefault: true })).body.ok);
+    assert((await hostGet("entah.gal.example.com", "/")).body.toString().includes("CCM Studio"), "alamat tak dikenal mengikuti brand bawaan baru");
+    assert((await P("/admin/api/brands/1", { makeDefault: true })).body.ok);
+    delete process.env.BASE_DOMAIN;
+    console.log("ok  multi-brand: link per subdomain, logo/nama/ikon per brand, CS hanya brand-nya (daftar, ubah, hapus, massal, unggah manual), admin semua");
   }
   srv.close(); s3.close(); process.exit(0);
 })().catch((e) => { console.error("GAGAL:", e); process.exit(1); });

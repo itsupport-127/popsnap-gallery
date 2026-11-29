@@ -107,4 +107,25 @@ db.exec(`CREATE TABLE IF NOT EXISTS users (
   pass_hash TEXT NOT NULL, role TEXT NOT NULL DEFAULT 'staff', perms TEXT NOT NULL DEFAULT '[]',
   active INTEGER NOT NULL DEFAULT 1, created_at INTEGER NOT NULL, last_login_at INTEGER)`);
 
+// Brand (merek) galeri: tiap brand punya subdomain (slug), nama, logo, dan ikon tab sendiri. Studio dimiliki satu brand (studios.brand_id; NULL = brand bawaan).
+// Akun staf dibatasi ke brand tertentu (users.brand_ids, JSON daftar id); admin selalu melihat semua brand.
+db.exec(`CREATE TABLE IF NOT EXISTS brands (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, slug TEXT NOT NULL UNIQUE, name TEXT NOT NULL,
+  logo_b64 TEXT NOT NULL DEFAULT '', logo_mime TEXT NOT NULL DEFAULT '', icon_b64 TEXT NOT NULL DEFAULT '', icon_mime TEXT NOT NULL DEFAULT '',
+  created_at INTEGER NOT NULL)`);
+for (const ddl of [
+  "ALTER TABLE studios ADD COLUMN brand_id INTEGER",
+  "ALTER TABLE users ADD COLUMN brand_ids TEXT NOT NULL DEFAULT '[]'",
+]) { try { db.exec(ddl); } catch { /* sudah ada */ } }
+try { db.exec("CREATE INDEX IF NOT EXISTS idx_studios_brand ON studios(brand_id)"); } catch { /* abaikan */ }
+// Pertama kali: brand bawaan dibuat dari pengaturan logo/nama lama (tampilan galeri tidak berubah), dan akun staf yang sudah ada tetap melihat brand itu.
+if (!db.prepare("SELECT 1 FROM brands LIMIT 1").get()) {
+  db.prepare("INSERT INTO brands (id, slug, name, logo_b64, logo_mime, icon_b64, icon_mime, created_at) VALUES (1, 'popsnap', ?, ?, ?, ?, ?, ?)")
+    .run(String(getSetting("brand_name", "") || "").trim().slice(0, 40) || "POPSNAP", getSetting("brand_logo", ""), getSetting("brand_logo_mime", ""), getSetting("brand_icon", ""), getSetting("brand_icon_mime", ""), Date.now());
+}
+if (getSetting("brand_scope_v1", "") !== "1") {
+  db.prepare("UPDATE users SET brand_ids = ? WHERE role <> 'admin' AND brand_ids = '[]'").run(JSON.stringify([db.prepare("SELECT MIN(id) id FROM brands").get().id]));
+  setSetting("brand_scope_v1", "1");
+}
+
 module.exports = { db, getSetting, setSetting, retentionDays, DATA_DIR };

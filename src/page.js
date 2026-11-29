@@ -1,8 +1,11 @@
 // Halaman unduh publik. Branding POPSNAP; nama studio kecil di bawah. Atas = hasil template/GIF/video, bawah = foto mentah & klip.
 const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const { getSetting } = require("./db");
-// Merek galeri: nama + logo bisa diganti admin (Pengaturan > Logo & nama galeri). Bawaan POPSNAP.
-const brandName = () => { try { return String(getSetting("brand_name", "") || "").trim().slice(0, 40) || "POPSNAP"; } catch { return "POPSNAP"; } };
+// Merek halaman: tiap brand (nama, logo, ikon tab) dipilih lewat studio pemilik sesi. Render bersifat sinkron, jadi brand aktif cukup disimpan sementara di variabel modul.
+let CUR = null;
+const brandName = () => { if (CUR && CUR.name) return String(CUR.name).trim().slice(0, 40) || "POPSNAP"; try { return String(getSetting("brand_name", "") || "").trim().slice(0, 40) || "POPSNAP"; } catch { return "POPSNAP"; } };
+const bq = () => (CUR && CUR.slug ? "?b=" + encodeURIComponent(CUR.slug) : "");
+const withCur = (brand, fn) => { const prev = CUR; CUR = brand || null; try { return fn(); } finally { CUR = prev; } };
 const isVideo = (f) => f.ext === "mp4" || f.ext === "webm";
 
 // Tema yang sama dengan app booth: biru bergradasi + tekstur grain, logo PopSnap, font Fredoka / Plus Jakarta Sans / Space Mono (file di /assets).
@@ -42,7 +45,7 @@ const introHtml = () => `<section id="intro" aria-label="${esc(brandName())}">
 <img class="deco tr" src="/assets/welcome-tr.svg" alt="" width="262" height="209">
 <img class="deco bl" src="/assets/welcome-bl.svg" alt="" width="160" height="189">
 <img class="deco br" src="/assets/welcome-br.svg" alt="" width="313" height="371">
-<div class="mid"><img class="wl" src="/brand/welcome-logo" alt="${esc(brandName())}" width="184" height="62"><button id="go" type="button" aria-label="Get your files"><img src="/assets/welcome-btn.svg" alt="Get your files" width="156" height="46"></button></div>
+<div class="mid"><img class="wl" src="/brand/welcome-logo${bq()}" alt="${esc(brandName())}" width="184" height="62"><button id="go" type="button" aria-label="Get your files"><img src="/assets/welcome-btn.svg" alt="Get your files" width="156" height="46"></button></div>
 </section>`;
 
 // Urutan tab mengikuti desain: GIF, Photo, Live.
@@ -118,7 +121,8 @@ footer{text-align:center;color:#fff;opacity:.9;font-size:max(12px,calc(var(--u) 
 `;
 
 // zip = true: tombol "All ... (zip)" mengunduh ZIP kategori itu. zip = false: file diunduh satu per satu (tanpa ZIP).
-function renderPage({ files, studio, token, preparing, daysLeft, zip = true }) {
+function renderPage(o) { return withCur(o.brand, () => renderPageInner(o)); }
+function renderPageInner({ files, studio, token, preparing, daysLeft, zip = true }) {
   const media = (f, big) => isVideo(f)
     ? `<video src="${esc(f.url)}" data-m="v" muted loop playsinline disablepictureinpicture preload="${big ? "auto" : "metadata"}"></video>`
     : `<img src="${esc(f.ext === "gif" ? f.url : f.thumb || f.url)}" alt="${esc(f.label)}"${f.ext === "gif" ? ' data-m="g"' : ""} decoding="async" ${big || f.thumb ? "" : 'loading="lazy"'} onload="this.classList.add('ok')" onerror="this.classList.add('ok')">`;
@@ -152,14 +156,14 @@ ${all.length ? zipBtn : ""}
   return `<!doctype html>
 <html lang="id" class="nojs"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex,nofollow"><meta name="referrer" content="no-referrer">
-<title>${esc(brandName())} — File kamu</title><link rel="preload" as="image" href="/assets/welcome-noise.webp">${origin ? `<link rel="preconnect" href="${esc(origin)}" crossorigin>` : ""}<link rel="icon" href="/brand/icon">
+<title>${esc(brandName())} — File kamu</title><link rel="preload" as="image" href="/assets/welcome-noise.webp">${origin ? `<link rel="preconnect" href="${esc(origin)}" crossorigin>` : ""}<link rel="icon" href="/brand/icon${bq()}">
 <style>${THEME_CSS}
 ${PAGE_CSS}
 ${introCss}</style></head><body>
 ${introHtml()}
 <div class="wrap"><div class="pg">
 <header class="bar">${nav}</header>
-<img class="mlogo" src="/brand/logo" alt="${esc(brandName())}">
+<img class="mlogo" src="/brand/logo${bq()}" alt="${esc(brandName())}">
 <main>
 ${panels}
 ${preparing ? `<p class="note" id="prep">File masih diunggah — halaman ini memperbarui sendiri.</p>` : ""}
@@ -233,10 +237,11 @@ var n=${files.length},tries=0,t=setInterval(function(){
 }
 
 // Halaman depan (alamat tanpa kode): perkenalan POPSNAP + kolom untuk menempel link/kode dari QR. Tidak menampilkan foto siapa pun.
-function landingPage() {
+function landingPage(brand) { return withCur(brand, () => landingInner()); }
+function landingInner() {
   return `<!doctype html>
 <html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="robots" content="noindex"><title>${esc(brandName())} — Unduh foto kamu</title><link rel="icon" href="/brand/icon">
+<meta name="robots" content="noindex"><title>${esc(brandName())} — Unduh foto kamu</title><link rel="icon" href="/brand/icon${bq()}">
 <style>${THEME_CSS}
 *{box-sizing:border-box}body{margin:0;color:#fff}
 header{position:sticky;top:0;z-index:10;background:none;pointer-events:none}
@@ -253,7 +258,7 @@ footer{text-align:center;opacity:.85;font-size:12px;padding:0 16px 28px;line-hei
 @media (min-width:700px){header .in{max-width:1000px}.logo{height:44px}main{max-width:920px;padding-top:56px}h1{font-size:54px}p.sub{font-size:19px;max-width:620px}form{max-width:640px}input{height:58px;font-size:18px}button{font-size:21px;padding:0 30px}.step h3{font-size:21px}.step p{font-size:16px}footer{font-size:14px}}
 @media (max-height:480px) and (orientation:landscape){main{padding-top:12px}h1{font-size:30px;margin-top:6px}}
 </style></head><body>
-<header><div class="in"><img class="logo" src="/brand/logo" alt="${esc(brandName())}"></div></header>
+<header><div class="in"><img class="logo" src="/brand/logo${bq()}" alt="${esc(brandName())}"></div></header>
 <main>
 <h1>Foto kamu sudah siap!</h1>
 <p class="sub">Scan QR di booth untuk membuka halaman fotomu. Kalau QR-nya tidak terbaca, tempel link atau kode dari booth di bawah ini.</p>
@@ -273,12 +278,13 @@ document.getElementById('f').addEventListener('submit',function(e){e.preventDefa
 </script></body></html>`;
 }
 
-const messagePage = (title, sub = "") => `<!doctype html><html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>${esc(brandName())}</title><link rel="icon" href="/brand/icon">
+const messagePage = (title, sub = "", brand = null) => withCur(brand, () => messageInner(title, sub));
+const messageInner = (title, sub) => `<!doctype html><html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>${esc(brandName())}</title><link rel="icon" href="/brand/icon${bq()}">
 <style>${THEME_CSS}
 *{box-sizing:border-box}body{margin:0;min-height:100vh;min-height:100dvh;display:grid;place-items:center;padding:24px 20px;color:#fff;text-align:center}
 .msg{width:min(100%,520px)}.msg .logo{height:clamp(34px,9vw,52px);margin:0 auto 18px}
 h2{font-family:Fredoka,"Plus Jakarta Sans",sans-serif;font-style:italic;font-weight:700;font-size:clamp(24px,6vw,36px);line-height:1.2;margin:0 0 8px}
 p{margin:0;font-size:clamp(15px,3.6vw,18px);opacity:.95}
-</style></head><body><div class="msg"><img class="logo" src="/brand/logo" alt="${esc(brandName())}"><h2>${esc(title)}</h2><p>${esc(sub)}</p></div></body></html>`;
+</style></head><body><div class="msg"><img class="logo" src="/brand/logo${bq()}" alt="${esc(brandName())}"><h2>${esc(title)}</h2><p>${esc(sub)}</p></div></body></html>`;
 
 module.exports = { renderPage, landingPage, messagePage, esc, catFiles };
