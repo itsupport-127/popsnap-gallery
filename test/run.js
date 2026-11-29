@@ -484,7 +484,7 @@ console.log("ok  region Backblaze B2 diambil dari endpoint, path-style benar");
     process.env.BASE_DOMAIN = "gal.example.com"; process.env.STUDIO_TOKENS += ",tokenstudioC0000000:Studio CCM";
     const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==", "base64");
     const P = (u, b, h = admin) => j(u, { method: "POST", headers: h, body: JSON.stringify(b) });
-    const hostGet = (host, p) => new Promise((ok, no) => http.get({ host: "127.0.0.1", port: srv.address().port, path: p, headers: { Host: host } }, (r) => { const c = []; r.on("data", (d) => c.push(d)); r.on("end", () => ok({ status: r.statusCode, type: r.headers["content-type"], body: Buffer.concat(c) })); }).on("error", no));
+    const hostGet = (host, p) => new Promise((ok, no) => http.get({ host: "127.0.0.1", port: srv.address().port, path: p, headers: { Host: host } }, (r) => { const c = []; r.on("data", (d) => c.push(d)); r.on("end", () => ok({ status: r.statusCode, type: r.headers["content-type"], location: r.headers.location, body: Buffer.concat(c) })); }).on("error", no));
     // brand: buat, validasi
     assert.strictEqual((await P("/admin/api/brands", { name: "X", slug: "admin" })).status, 400, "kata dicadangkan");
     assert.strictEqual((await P("/admin/api/brands", { name: "Dup", slug: "popsnap" })).status, 409, "subdomain kembar");
@@ -564,6 +564,16 @@ console.log("ok  region Backblaze B2 diambil dari endpoint, path-style benar");
     assert((await P("/admin/api/brands/" + ccm, { makeDefault: true })).body.ok);
     assert((await hostGet("entah.gal.example.com", "/")).body.toString().includes("CCM Studio"), "alamat tak dikenal mengikuti brand bawaan baru");
     assert((await P("/admin/api/brands/1", { makeDefault: true })).body.ok);
+    // kode brand lain di subdomain ini -> dialihkan ke subdomain brand yang benar; alamat sendiri / di luar BASE_DOMAIN tidak dialihkan
+    {
+      const r1 = await hostGet("ccm.gal.example.com", "/s/BrandA1234567xyz?x=1"); assert(r1.status === 302 && r1.location === "https://popsnap.gal.example.com/s/BrandA1234567xyz?x=1", "kode POPSNAP di subdomain CCM: " + r1.status + " " + r1.location);
+      const r2 = await hostGet("gal.example.com", "/s/BrandC1234567xyz"); assert(r2.status === 302 && r2.location === "https://ccm.gal.example.com/s/BrandC1234567xyz", "apex: " + r2.location);
+      assert.strictEqual((await hostGet("popsnap.gal.example.com", "/s/BrandA1234567xyz")).status, 200, "subdomain sendiri tidak dialihkan");
+      assert.strictEqual((await hostGet("ccm.gal.example.com", "/s/BrandC1234567xyz")).status, 200);
+      assert.strictEqual((await hostGet("lama.contoh.net", "/s/BrandA1234567xyz")).status, 200, "alamat di luar BASE_DOMAIN dibiarkan");
+      assert.strictEqual((await hostGet("ccm.gal.example.com", "/s/TidakAda1234567xyz")).status, 404, "kode salah tetap 404");
+      console.log("ok  kode di subdomain brand lain dialihkan ke subdomain yang benar");
+    }
     // masa simpan & tombol ZIP per brand: kosong = ikut umum; studio > brand > umum
     {
       const pingDays = async (h) => (await j("/api/v1/ping", { headers: h })).body.retentionDays;

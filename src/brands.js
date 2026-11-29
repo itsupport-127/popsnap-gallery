@@ -30,6 +30,14 @@ function baseUrl(brand) {
   try { const u = new URL(pub || `https://${base}`); return `${u.protocol}//${brand.slug}.${base}${u.port ? ":" + u.port : ""}`; } catch { return pub; }
 }
 
+/** Link pelanggan dibuka di subdomain brand lain (mis. kode POPSNAP diketik di papyrus.…): alamat tujuan di subdomain brand yang benar, atau null bila tidak perlu pindah.
+ *  Hanya untuk alamat di bawah BASE_DOMAIN (apex atau subdomain); alamat lain (IP, localhost, domain lama) dibiarkan apa adanya. */
+function redirectTarget(host, brand, pathAndQuery) {
+  const base = baseDomain(), h = String(host || "").toLowerCase().replace(/:\d+$/, "");
+  if (!base || !brand || !(h === base || h.endsWith("." + base)) || h === `${brand.slug}.${base}`) return null;
+  try { return new URL(baseUrl(brand)).origin + pathAndQuery; } catch { return null; }
+}
+
 // ---- Cakupan akun: admin = semua brand; staf = hanya brand yang diberikan ----
 const parseIds = (raw) => { try { const v = JSON.parse(raw || "[]"); return Array.isArray(v) ? [...new Set(v.map(Number).filter((n) => n > 0))] : []; } catch { return []; } };
 /** null = semua brand (admin); array = id brand yang boleh (bisa kosong = tidak ada akses). */
@@ -57,4 +65,4 @@ const studioRowOfName = (name) => db.prepare("SELECT * FROM studios WHERE skey =
 /** Id brand yang memiliki sebuah nama studio (belum terdaftar = brand bawaan). */
 const brandIdOfStudioName = (name) => studioBrandId(studioRowOfName(name));
 
-module.exports = { studioScopeSql, studioRowOfName, brandIdOfStudioName, SLUG_RE, cleanSlug, slugOk, byId, bySlug, all, defaultBrand, ofStudio, ofSession, ofHost, baseUrl, baseDomain, parseIds, scopeOf, inScope, studioBrandId, sessionScopeSql };
+module.exports = { redirectTarget, studioScopeSql, studioRowOfName, brandIdOfStudioName, SLUG_RE, cleanSlug, slugOk, byId, bySlug, all, defaultBrand, ofStudio, ofSession, ofHost, baseUrl, baseDomain, parseIds, scopeOf, inScope, studioBrandId, sessionScopeSql };

@@ -421,6 +421,8 @@ app.get("/s/:token", (req, res) => {
   noStore(res);
   const s = load(req.params.token);
   if (!s) return res.status(404).type("html").send(messagePage("Link tidak ditemukan atau sudah kedaluwarsa", "Hasil foto disimpan sementara.", brandOfReq(req)));
+  const to = brands.redirectTarget(req.headers.host, brands.ofSession(s), req.originalUrl); // kode brand lain diketik di subdomain ini: pindah ke subdomain brand yang benar
+  if (to) return res.redirect(302, to);
   const files = listFiles(s);
   const preparing = now() - s.created_at < 3 * 60 * 1000 || db.prepare("SELECT COUNT(*) n FROM files WHERE token = ? AND state = 'pending'").get(s.token).n > 0;
   res.type("html").send(renderPage({ brand: brands.ofSession(s), files, studio: s.studio, token: s.token, preparing, daysLeft: Math.ceil((s.expires_at - now()) / 86400000), zip: zipModeOf(brands.ofSession(s)) === "2" ? "both" : zipModeOf(brands.ofSession(s)) !== "0" }));
