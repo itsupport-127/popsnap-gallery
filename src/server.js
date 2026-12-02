@@ -13,6 +13,7 @@ const auth = require("./auth");
 const { streamZip, zipSize } = require("./zip");
 const { renderPage, landingPage, messagePage, catFiles } = require("./page");
 const brands = require("./brands");
+const kasirNotify = require("./kasirNotify");
 
 const app = express();
 app.disable("x-powered-by");
@@ -253,6 +254,7 @@ app.post("/api/v1/sessions", async (req, res) => {
     const st = studioGuard(a, req, res, "sessions"); if (!st) return;
     const r = registerSession(st.name, req.body || {});
     if (r.error) return res.status(r.status).json({ error: r.error });
+    kasirNotify.notify();
     res.json(r.body);
   } catch (e) { console.error("[sessions]", e.message); res.status(e.status || 500).json({ error: e.message }); }
 });
@@ -277,6 +279,7 @@ app.post("/api/v1/sessions/:token/done", async (req, res) => {
     db.prepare("UPDATE files SET state = 'ok', size = ?, uploaded_at = ?, via_manual = 1 WHERE id = ?").run(len, now(), row.id);
     db.prepare("UPDATE sessions SET last_file_at = ? WHERE token = ?").run(now(), row.token);
     warmThumb(row);
+    kasirNotify.notify();
     res.json({ ok: true });
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
@@ -292,6 +295,7 @@ app.post("/api/v1/sessions/:token/social", async (req, res) => {
     const v = req.body?.social === null ? null : normSocial(req.body?.social);
     if (v === undefined) return res.status(400).json({ error: "Nilai izin harus 0-3 atau null." });
     db.prepare("UPDATE sessions SET social = ? WHERE token = ?").run(v, token);
+    kasirNotify.notify();
     res.json({ ok: true });
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
@@ -587,6 +591,7 @@ app.put("/admin/api/upload/:token/:fid", adminAuth, need("upload"), async (req, 
     db.prepare("UPDATE files SET state = 'ok', size = ?, uploaded_at = ? WHERE id = ?").run(len, now(), row.id);
     db.prepare("UPDATE sessions SET last_file_at = ? WHERE token = ?").run(now(), row.token);
     warmThumb(row);
+    kasirNotify.notify();
     res.json({ ok: true });
   } catch (e) { res.status(500).json({ error: e.name === "AbortError" ? "Unggahan terlalu lama (timeout)." : e.message }); }
 });

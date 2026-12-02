@@ -605,5 +605,37 @@ console.log("ok  region Backblaze B2 diambil dari endpoint, path-style benar");
     delete process.env.BASE_DOMAIN;
     console.log("ok  multi-brand: link per subdomain, logo/nama/ikon per brand, CS hanya brand-nya (daftar, ubah, hapus, massal, unggah manual), admin semua");
   }
+  // Kabari kasir: perubahan galeri (sesi baru, file selesai, izin foto) dikirim ke kasir sebagai sinyal (digabung, tanpa isi), supaya halaman kasir live
+  {
+    const { DELAY_MS } = require("../src/kasirNotify");
+    const hits = [];
+    const kasir = http.createServer((q, r) => { hits.push({ url: q.url, auth: q.headers.authorization }); r.end("{}"); }).listen(0);
+    process.env.KASIR_URL = `http://127.0.0.1:${kasir.address().port}/api/photobox`; // akhiran /api/photobox dibuang otomatis
+    const wait = (ms) => new Promise((ok) => setTimeout(ok, ms));
+    // tanpa kunci: tidak mengirim apa pun
+    delete process.env.KASIR_API_KEY;
+    const tk = "notif00001234567";
+    await j("/api/v1/sessions", { method: "POST", headers: A, body: JSON.stringify({ token: tk, files: [{ fid: "f1", kind: "final", ext: "jpg", size: 10 }] }) });
+    await wait(DELAY_MS + 400);
+    assert.strictEqual(hits.length, 0, "tanpa KASIR_API_KEY tidak boleh mengirim sinyal");
+    // dengan kunci: beberapa perubahan beruntun = SATU sinyal, ke alamat yang benar, membawa kunci
+    process.env.KASIR_API_KEY = "kunci-kasir-rahasia";
+    const t2 = "notif00002234567";
+    const reg2 = await j("/api/v1/sessions", { method: "POST", headers: A, body: JSON.stringify({ token: t2, files: [{ fid: "f1", kind: "final", ext: "jpg", size: 10 }] }) });
+    assert.strictEqual(reg2.status, 200, JSON.stringify(reg2.body));
+    const reg3 = await j("/api/v1/sessions", { method: "POST", headers: A, body: JSON.stringify({ token: "notif00003234567", files: [{ fid: "f1", kind: "final", ext: "jpg", size: 10 }] }) });
+    assert.strictEqual(reg3.status, 200);
+    await wait(DELAY_MS + 600);
+    assert.strictEqual(hits.length, 1, "sinyal beruntun harus digabung jadi satu: " + hits.length);
+    assert.strictEqual(hits[0].url, "/api/photobox/gallery-changed");
+    assert.strictEqual(hits[0].auth, "Bearer kunci-kasir-rahasia");
+    // kasir mati: proses utama tetap sukses
+    kasir.close(); process.env.KASIR_URL = "http://127.0.0.1:1/api/photobox";
+    const ok3 = await j("/api/v1/sessions", { method: "POST", headers: A, body: JSON.stringify({ token: "notif00004234567", files: [{ fid: "f1", kind: "final", ext: "jpg", size: 10 }] }) });
+    assert.strictEqual(ok3.status, 200, "kasir mati tidak boleh menggagalkan permintaan booth");
+    await wait(DELAY_MS + 600);
+    delete process.env.KASIR_URL; delete process.env.KASIR_API_KEY;
+    console.log("ok  sinyal ke kasir saat galeri berubah (digabung, pakai kunci, kasir mati tidak mengganggu)");
+  }
   srv.close(); s3.close(); process.exit(0);
 })().catch((e) => { console.error("GAGAL:", e); process.exit(1); });
