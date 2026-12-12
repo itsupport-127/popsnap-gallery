@@ -70,6 +70,7 @@ try { db.exec("ALTER TABLE sessions ADD COLUMN social INTEGER"); } catch { /* su
 // Tidak unik di tingkat tabel (unggah manual bisa terlanjur membuat link kembar); kembar ditandai di daftar link.
 try { db.exec("ALTER TABLE sessions ADD COLUMN tx_no TEXT"); } catch { /* sudah ada */ }
 try { db.exec("CREATE INDEX IF NOT EXISTS idx_sessions_tx ON sessions(tx_no)"); } catch { /* abaikan */ }
+try { db.exec("ALTER TABLE sessions ADD COLUMN event TEXT"); } catch { /* sudah ada */ } // nama event di booth saat sesi dibuat (kosong = tanpa event)
 
 // Daftar studio yang dikenal galeri. Sumber nama & token tetap KASIR; di sini hanya status pantauan + pengaturan sisi galeri.
 db.exec(`CREATE TABLE IF NOT EXISTS studios (

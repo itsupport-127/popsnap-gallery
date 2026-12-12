@@ -196,7 +196,8 @@ app.post("/api/v1/heartbeat", async (req, res) => {
 // Izin foto dari tamu: bit 1 = boleh di sosmed, bit 2 = boleh dipajang di mading (3 = keduanya, 0 = tidak, NULL = belum dijawab)
 const normSocial = (v) => (v === null || v === undefined || v === "" ? undefined : Number.isInteger(Number(v)) && Number(v) >= 0 && Number(v) <= 3 ? Number(v) : undefined);
 const normTx = (v) => { const s = String(v ?? "").trim().toUpperCase(); return /^[A-Z0-9][A-Z0-9._-]{3,39}$/.test(s) ? s : null; };
-function registerSession(studio, { token, mode, studioCode, files, retry, manual, social, txNo, allow }) {
+const normEvent = (v) => { const s = String(v ?? "").replace(/[<>\u0000-\u001f]/g, "").trim().slice(0, 120); return s || null; };
+function registerSession(studio, { token, mode, studioCode, files, retry, manual, social, txNo, event, allow }) {
   token = normToken(token);
   const tx = normTx(txNo);
   // Unggah manual untuk folder yang punya nomor transaksi tapi tanpa popsnap-share.json: kalau sesi dengan nomor itu SUDAH ada (dari booth), pakai linknya (tidak bikin link kembar)
@@ -221,6 +222,8 @@ function registerSession(studio, { token, mode, studioCode, files, retry, manual
   }
   if (tx && !sess.tx_no) { db.prepare("UPDATE sessions SET tx_no = ? WHERE token = ?").run(tx, token); sess.tx_no = tx; }
   else if (tx && sess.tx_no && sess.tx_no !== tx) console.warn(`[galeri] token ${token} sudah tercatat untuk transaksi ${sess.tx_no}, kiriman baru membawa ${tx}: nomor lama dipertahankan`);
+  const ev = normEvent(event);
+  if (ev && !sess.event) { db.prepare("UPDATE sessions SET event = ? WHERE token = ?").run(ev, token); sess.event = ev; } // event tercatat sekali (yang pertama), tidak berganti kalau kiriman ulang
   const soc = normSocial(social);
   if (soc !== undefined && soc !== sess.social) db.prepare("UPDATE sessions SET social = ? WHERE token = ?").run(soc, token);
   const uploads = [], skipped = [];
@@ -572,7 +575,7 @@ app.post("/admin/api/upload/prepare", adminAuth, need("upload"), (req, res) => {
     const pb = pickBrandFor(req, b.brandId); if (pb.error) return res.status(pb.status).json({ error: pb.error });
     const row = ensureStudio(studio); db.prepare("UPDATE studios SET brand_id = ? WHERE skey = ?").run(pb.id, row.skey); studioName = row.name;
   }
-  const r = registerSession(studioName, { token: b.token, mode: b.mode, studioCode: b.studioCode, files: b.files, retry: b.retry, manual: true, social: b.social, txNo: b.txNo, allow: (sess) => sessionAllowed(req, sess) });
+  const r = registerSession(studioName, { token: b.token, mode: b.mode, studioCode: b.studioCode, files: b.files, retry: b.retry, manual: true, social: b.social, txNo: b.txNo, event: b.event, allow: (sess) => sessionAllowed(req, sess) });
   if (r.error) return res.status(r.status).json({ error: r.error });
   res.json({ ...r.body, uploads: r.body.uploads.map((u) => ({ fid: u.fid, path: `/admin/api/upload/${r.body.token}/${safe(u.fid, 30)}`, contentType: u.contentType })) });
 });
@@ -744,13 +747,15 @@ app.delete("/admin/api/studios/:key", adminAuth, need("studio.edit"), async (req
 
 // ---- Link pelanggan (sesi): lihat semua, cari, ubah masa berlaku / nama studio, hapus ----
 const likeEsc = (x) => String(x).replace(/[\\%_]/g, (c) => "\\" + c);
-const sessRow = (r) => ({ token: r.token, studio: r.studio, studioCode: r.studio_code || "", mode: r.mode || "", manual: !!r.manual, txNo: r.tx_no || "", dupTx: r.dup_tx || 0, social: r.social == null ? null : r.social, createdAt: r.created_at, expiresAt: r.expires_at, files: r.files, pending: r.pending, bytes: r.bytes, manualFiles: r.manual_files || 0 });
+const sessRow = (r) => ({ token: r.token, studio: r.studio, studioCode: r.studio_code || "", mode: r.mode || "", manual: !!r.manual, txNo: r.tx_no || "", event: r.event || "", dupTx: r.dup_tx || 0, social: r.social == null ? null : r.social, createdAt: r.created_at, expiresAt: r.expires_at, files: r.files, pending: r.pending, bytes: r.bytes, manualFiles: r.manual_files || 0 });
 app.get("/admin/api/sessions", adminAuth, need("link.view"), (req, res) => {
   const q = String(req.query.q || "").trim().slice(0, 60), studio = String(req.query.studio || "").slice(0, 80), source = String(req.query.source || "");
   const limit = Math.max(1, Math.min(100, Number(req.query.limit) || 30)), offset = Math.max(0, Number(req.query.offset) || 0);
   const w = [], a = [];
-  if (q) { const t = likeEsc(q.replace(/[\s-]/g, "")), n = likeEsc(q); w.push("(s.token LIKE ? ESCAPE '\\' COLLATE NOCASE OR s.studio LIKE ? ESCAPE '\\' OR s.studio_code LIKE ? ESCAPE '\\' OR s.tx_no LIKE ? ESCAPE '\\' COLLATE NOCASE)"); a.push(`%${t}%`, `%${n}%`, `%${n}%`, `%${n}%`); }
+  if (q) { const t = likeEsc(q.replace(/[\s-]/g, "")), n = likeEsc(q); w.push("(s.token LIKE ? ESCAPE '\\' COLLATE NOCASE OR s.studio LIKE ? ESCAPE '\\' OR s.studio_code LIKE ? ESCAPE '\\' OR s.tx_no LIKE ? ESCAPE '\\' COLLATE NOCASE OR s.event LIKE ? ESCAPE '\\')"); a.push(`%${t}%`, `%${n}%`, `%${n}%`, `%${n}%`, `%${n}%`); }
   if (studio) { w.push("s.studio = ?"); a.push(studio); }
+  const evq = String(req.query.event || "").slice(0, 120);
+  if (evq === "__none") w.push("(s.event IS NULL OR s.event = '')"); else if (evq) { w.push("s.event = ?"); a.push(evq); }
   if (source === "manual") w.push("s.manual = 1"); else if (source === "booth") w.push("s.manual = 0");
   const soc = String(req.query.social || "");
   const sc = { sosmed: "(s.social & 1) = 1", mading: "(s.social & 2) = 2", denied: "s.social = 0", unknown: "s.social IS NULL" }[soc];
@@ -764,7 +769,8 @@ app.get("/admin/api/sessions", adminAuth, need("link.view"), (req, res) => {
   const where = w.length ? "WHERE " + w.join(" AND ") : "";
   const total = db.prepare(`SELECT COUNT(*) n FROM sessions s ${where}`).get(...a).n;
   const rows = db.prepare(`SELECT s.*, (CASE WHEN s.tx_no IS NULL THEN 0 ELSE (SELECT COUNT(*) FROM sessions d WHERE d.tx_no = s.tx_no AND d.token != s.token) END) dup_tx, (SELECT COUNT(*) FROM files f WHERE f.token = s.token AND f.state = 'ok') files, (SELECT COUNT(*) FROM files f WHERE f.token = s.token AND f.state = 'pending') pending, (SELECT COUNT(*) FROM files f WHERE f.token = s.token AND f.state = 'ok' AND f.via_manual = 1) manual_files, (SELECT COALESCE(SUM(f.size), 0) FROM files f WHERE f.token = s.token AND f.state = 'ok') bytes FROM sessions s ${where} ORDER BY s.created_at DESC LIMIT ? OFFSET ?`).all(...a, limit, offset);
-  res.json({ total, publicUrl: PUBLIC_URL(), sessions: rows.map((r) => { const br = brands.ofStudio(brands.studioRowOfName(r.studio)); return { ...sessRow(r), brandId: br.id, shareBase: brands.baseUrl(br) }; }) });
+  const events = db.prepare(`SELECT DISTINCT s.event FROM sessions s ${bsc ? "WHERE " + bsc.sql : ""} ${bsc ? "AND" : "WHERE"} s.event IS NOT NULL AND s.event != '' ORDER BY s.event COLLATE NOCASE LIMIT 300`).all(...(bsc ? bsc.args : [])).map((r) => r.event);
+  res.json({ total, events, publicUrl: PUBLIC_URL(), sessions: rows.map((r) => { const br = brands.ofStudio(brands.studioRowOfName(r.studio)); return { ...sessRow(r), brandId: br.id, shareBase: brands.baseUrl(br) }; }) });
 });
 const MAX_EXPIRY_MS = 730 * 86400000;
 app.post("/admin/api/sessions/:token", adminAuth, need("link.edit"), (req, res) => {

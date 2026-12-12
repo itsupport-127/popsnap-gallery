@@ -210,6 +210,17 @@ console.log("ok  region Backblaze B2 diambil dari endpoint, path-style benar");
     assert.strictEqual((await j(`/api/v1/sessions/${tk}/social`, { method: "POST", headers: A, body: JSON.stringify({ social: null }) })).status, 200);
     assert((await j("/admin/api/sessions?social=unknown", { headers: admin })).body.sessions.some((x) => x.token === tk));
     assert.strictEqual((await j("/admin/api/sessions", {})).status, 401, "daftar sesi butuh login admin");
+    // event: tercatat dari booth (sekali), bisa disaring & dicari di daftar link
+    const te = "Evnt1234567890xyz";
+    const mkE = (event) => ({ method: "POST", headers: A, body: JSON.stringify({ token: te, files: [{ fid: "final", kind: "final", ext: "jpg", size: 3 }], event }) });
+    assert.strictEqual((await j("/api/v1/sessions", mkE("Wedding Budi <b>"))).status, 200);
+    assert.strictEqual((await j("/api/v1/sessions", mkE("Event Lain"))).status, 200); // kiriman ulang tidak mengganti event
+    let le = (await j("/admin/api/sessions?event=" + encodeURIComponent("Wedding Budi b"), { headers: admin })).body;
+    assert(le.sessions.some((x) => x.token === te && x.event === "Wedding Budi b"), "filter event");
+    assert(le.events.includes("Wedding Budi b") && !le.events.includes("Event Lain"));
+    assert(!(await j("/admin/api/sessions?event=__none", { headers: admin })).body.sessions.some((x) => x.token === te));
+    assert((await j("/admin/api/sessions?event=__none", { headers: admin })).body.sessions.some((x) => x.token === tk), "tanpa event");
+    assert((await j("/admin/api/sessions?q=Budi", { headers: admin })).body.sessions.some((x) => x.token === te), "cari lewat nama event");
     // status ringkas untuk kasir: file belum dikonfirmasi = 0, setelah done = 1
     let st = (await j("/api/v1/status", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ tokens: [tk, "TidakAda1234567", "bad!"] }) })).body.sessions;
     assert.strictEqual(st[tk].exists, true); assert.strictEqual(st[tk].files, 0); assert.strictEqual(st.TidakAda1234567.exists, false); assert(!("bad!" in st));
